@@ -3075,6 +3075,7 @@ class SupplyChainRepository(
             val obj = JSONObject().apply {
                 put("id", m.id)
                 put("photoUri", m.photoUri)
+                put("photoUrl", m.photoUrl)
                 put("builtInPhotoKey", m.builtInPhotoKey)
                 put("fullName", m.fullName)
                 put("designation", m.designation)
@@ -3112,6 +3113,7 @@ class SupplyChainRepository(
                     IscebMember(
                         id = obj.optString("id", UUID.randomUUID().toString()),
                         photoUri = obj.optString("photoUri", ""),
+                        photoUrl = obj.optString("photoUrl", ""),
                         builtInPhotoKey = obj.optString("builtInPhotoKey", ""),
                         fullName = obj.optString("fullName", ""),
                         designation = obj.optString("designation", ""),

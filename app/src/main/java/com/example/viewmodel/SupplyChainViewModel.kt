@@ -1775,7 +1775,7 @@ class SupplyChainViewModel(application: Application) : AndroidViewModel(applicat
         }
         viewModelScope.launch(Dispatchers.IO) {
             var finalMember = if (clearCustomPhoto) {
-                member.copy(photoUri = "")
+                member.copy(photoUri = "", photoUrl = "", builtInPhotoKey = "")
             } else {
                 member
             }
@@ -1786,7 +1786,12 @@ class SupplyChainViewModel(application: Application) : AndroidViewModel(applicat
                     prefix = "member_${member.id.take(12)}"
                 )
                 if (savedPhoto != null) {
-                    finalMember = finalMember.copy(photoUri = savedPhoto.absolutePath)
+                    val encodedDataUrl = MediaFileManager.encodeProfilePhotoDataUrl(savedPhoto)
+                    finalMember = finalMember.copy(
+                        photoUri = savedPhoto.absolutePath,
+                        photoUrl = encodedDataUrl,
+                        builtInPhotoKey = ""
+                    )
                 }
             }
             repository.addOrUpdateMember(finalMember)

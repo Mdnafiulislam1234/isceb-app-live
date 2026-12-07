@@ -132,6 +132,7 @@ data class FounderProfile(
 data class IscebMember(
     val id: String = UUID.randomUUID().toString(),
     val photoUri: String = "",
+    val photoUrl: String = "",
     val builtInPhotoKey: String = "",
     val fullName: String = "",
     val designation: String = "",

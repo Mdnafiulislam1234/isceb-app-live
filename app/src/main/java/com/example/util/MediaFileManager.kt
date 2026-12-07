@@ -3,12 +3,14 @@ package com.example.util
 import android.content.Context
 import android.content.Intent
 import android.graphics.Bitmap
+import android.graphics.BitmapFactory
 import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.pdf.PdfRenderer
 import android.net.Uri
 import android.os.ParcelFileDescriptor
 import android.provider.OpenableColumns
+import android.util.Base64
 import androidx.core.content.FileProvider
 import com.example.data.CloudSyncRepository
 import com.example.model.LessonMedia
@@ -17,6 +19,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import okhttp3.OkHttpClient
 import okhttp3.Request
+import java.io.ByteArrayOutputStream
 import java.io.File
 import java.io.FileOutputStream
 import java.io.InputStream
@@ -219,6 +222,59 @@ object MediaFileManager {
                 }
             } ?: return null
             if (destinationFile.exists() && destinationFile.length() > 0L) destinationFile else null
+        } catch (_: Exception) {
+            null
+        }
+    }
+
+    fun encodeProfilePhotoDataUrl(file: File, maxDim: Int = 220): String {
+        return try {
+            val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+            BitmapFactory.decodeFile(file.absolutePath, bounds)
+            val srcW = bounds.outWidth
+            val srcH = bounds.outHeight
+            if (srcW <= 0 || srcH <= 0) return ""
+            var sampleSize = 1
+            while ((srcW / sampleSize) > maxDim * 2 || (srcH / sampleSize) > maxDim * 2) {
+                sampleSize *= 2
+            }
+            val decodeOpts = BitmapFactory.Options().apply { inSampleSize = sampleSize }
+            val decoded = BitmapFactory.decodeFile(file.absolutePath, decodeOpts) ?: return ""
+            val scale = minOf(1f, maxDim.toFloat() / maxOf(decoded.width, decoded.height).toFloat())
+            val targetW = maxOf(1, (decoded.width * scale).toInt())
+            val targetH = maxOf(1, (decoded.height * scale).toInt())
+            val scaled = if (scaledNeeded(decoded, targetW, targetH)) {
+                Bitmap.createScaledBitmap(decoded, targetW, targetH, true).also {
+                    if (it !== decoded) decoded.recycle()
+                }
+            } else {
+                decoded
+            }
+            val baos = ByteArrayOutputStream()
+            var bytes = ByteArray(0)
+            for (quality in listOf(80, 65, 50, 35)) {
+                baos.reset()
+                scaled.compress(Bitmap.CompressFormat.JPEG, quality, baos)
+                bytes = baos.toByteArray()
+                if (bytes.size <= 55_000) break
+            }
+            scaled.recycle()
+            if (bytes.isEmpty()) "" else "data:image/jpeg;base64," + Base64.encodeToString(bytes, Base64.NO_WRAP)
+        } catch (_: Exception) {
+            ""
+        }
+    }
+
+    private fun scaledNeeded(bmp: Bitmap, targetW: Int, targetH: Int): Boolean {
+        return bmp.width != targetW || bmp.height != targetH
+    }
+
+    fun decodeDataImageBytes(dataUrl: String): ByteArray? {
+        if (!dataUrl.startsWith("data:image", ignoreCase = true)) return null
+        val commaIdx = dataUrl.indexOf(',')
+        if (commaIdx <= 0 || commaIdx >= dataUrl.length - 1) return null
+        return try {
+            Base64.decode(dataUrl.substring(commaIdx + 1), Base64.DEFAULT)
         } catch (_: Exception) {
             null
         }

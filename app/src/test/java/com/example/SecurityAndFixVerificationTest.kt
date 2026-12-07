@@ -429,5 +429,31 @@ class SecurityAndFixVerificationTest {
         reloadedRepo.deleteNotice("notice-test-99")
         assertFalse(reloadedRepo.notices.value.any { it.id == "notice-test-99" })
     }
+
+    @Test
+    fun `member directory photoUrl data image persists across repository reloads and decodes cleanly`() {
+        val sampleDataUrl = "data:image/jpeg;base64,AQIDBA=="
+        val decoded = MediaFileManager.decodeDataImageBytes(sampleDataUrl)
+        assertNotNull(decoded)
+        assertEquals(4, decoded!!.size)
+
+        val member = com.example.model.IscebMember(
+            id = "member-photo-test-1",
+            fullName = "Dr. Tariqul Islam",
+            designation = "Corporate Advisor",
+            photoUrl = sampleDataUrl,
+            photoUri = sampleDataUrl,
+            displayOrder = 9
+        )
+        repository.addOrUpdateMember(member)
+
+        val reloadedRepo = SupplyChainRepository(context)
+        val reloaded = reloadedRepo.iscebMembers.value.find { it.id == "member-photo-test-1" }
+        assertNotNull(reloaded)
+        assertEquals(sampleDataUrl, reloaded!!.photoUrl)
+        assertEquals(sampleDataUrl, reloaded.photoUri)
+
+        reloadedRepo.deleteMember("member-photo-test-1")
+    }
 }
 

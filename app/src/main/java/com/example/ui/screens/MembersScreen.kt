@@ -546,6 +546,7 @@ private fun MemberDirectoryCard(
             ) {
                 MemberAvatarBox(
                     photoUri = member.photoUri,
+                    photoUrl = member.photoUrl,
                     builtInPhotoKey = member.builtInPhotoKey,
                     fullName = member.fullName,
                     size = 56.dp
@@ -766,6 +767,7 @@ fun MemberDetailScreen(
                 ) {
                     MemberAvatarBox(
                         photoUri = member.photoUri,
+                        photoUrl = member.photoUrl,
                         builtInPhotoKey = member.builtInPhotoKey,
                         fullName = member.fullName,
                         size = 104.dp
@@ -987,12 +989,28 @@ fun MemberAvatarBox(
     builtInPhotoKey: String,
     fullName: String,
     size: Dp,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    photoUrl: String = ""
 ) {
     val localPhotoFile = photoUri
-        .takeIf { it.isNotBlank() }
+        .takeIf { it.isNotBlank() && !it.startsWith("http") && !it.startsWith("data:") && !it.startsWith("content:") }
         ?.let { File(it) }
         ?.takeIf { it.exists() }
+    val remoteOrDataSource = listOf(photoUri, photoUrl)
+        .map { it.trim() }
+        .firstOrNull {
+            it.startsWith("data:image", ignoreCase = true) ||
+                it.startsWith("http://", ignoreCase = true) ||
+                it.startsWith("https://", ignoreCase = true) ||
+                it.startsWith("content://", ignoreCase = true)
+        }
+    val decodedDataBytes = remember(remoteOrDataSource) {
+        if (remoteOrDataSource != null && remoteOrDataSource.startsWith("data:image", ignoreCase = true)) {
+            com.example.util.MediaFileManager.decodeDataImageBytes(remoteOrDataSource)
+        } else {
+            null
+        }
+    }
 
     Box(
         modifier = modifier
@@ -1006,6 +1024,24 @@ fun MemberAvatarBox(
             localPhotoFile != null -> {
                 AsyncImage(
                     model = localPhotoFile,
+                    contentDescription = fullName,
+                    modifier = Modifier.fillMaxSize(),
+                    alignment = androidx.compose.ui.BiasAlignment(0f, -0.35f),
+                    contentScale = ContentScale.Crop
+                )
+            }
+            decodedDataBytes != null -> {
+                AsyncImage(
+                    model = decodedDataBytes,
+                    contentDescription = fullName,
+                    modifier = Modifier.fillMaxSize(),
+                    alignment = androidx.compose.ui.BiasAlignment(0f, -0.35f),
+                    contentScale = ContentScale.Crop
+                )
+            }
+            remoteOrDataSource != null && !remoteOrDataSource.startsWith("data:image", ignoreCase = true) -> {
+                AsyncImage(
+                    model = remoteOrDataSource,
                     contentDescription = fullName,
                     modifier = Modifier.fillMaxSize(),
                     alignment = androidx.compose.ui.BiasAlignment(0f, -0.35f),
@@ -1161,10 +1197,26 @@ fun AddEditMemberDialog(
                     .verticalScroll(rememberScrollState()),
                 verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
+                val hasActivePhoto = pickedPhotoUri != null || (
+                    !clearExistingPhoto && (
+                        !initialMember?.photoUri.isNullOrBlank() ||
+                            !initialMember?.photoUrl.isNullOrBlank() ||
+                            !initialMember?.builtInPhotoKey.isNullOrBlank()
+                    )
+                )
                 Row(
                     modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
+                    MemberAvatarBox(
+                        photoUri = pickedPhotoUri?.toString()
+                            ?: if (clearExistingPhoto) "" else (initialMember?.photoUri ?: ""),
+                        photoUrl = if (pickedPhotoUri != null || clearExistingPhoto) "" else (initialMember?.photoUrl ?: ""),
+                        builtInPhotoKey = if (pickedPhotoUri != null || clearExistingPhoto) "" else (initialMember?.builtInPhotoKey ?: ""),
+                        fullName = fullName.ifBlank { "Member" },
+                        size = 50.dp
+                    )
                     OutlinedButton(
                         onClick = {
                             photoPickerLauncher.launch(
@@ -1184,14 +1236,19 @@ fun AddEditMemberDialog(
                         )
                         Spacer(modifier = Modifier.width(6.dp))
                         Text(
-                            text = if (pickedPhotoUri != null) "Photo Selected" else "Upload Photo",
+                            text = if (pickedPhotoUri != null) "Change Photo" else if (hasActivePhoto) "Change Photo" else "Upload Photo",
                             color = NavyPrimary,
                             fontWeight = FontWeight.Bold,
                             fontSize = 11.5.sp
                         )
                     }
-                    if (!initialMember?.photoUri.isNullOrBlank() && pickedPhotoUri == null) {
-                        TextButton(onClick = { clearExistingPhoto = true }) {
+                    if (hasActivePhoto) {
+                        TextButton(
+                            onClick = {
+                                pickedPhotoUri = null
+                                clearExistingPhoto = true
+                            }
+                        ) {
                             Text("Remove", color = DangerRed, fontSize = 11.sp)
                         }
                     }
@@ -1300,8 +1357,9 @@ fun AddEditMemberDialog(
                     val orderNum = displayOrderText.toIntOrNull()?.coerceAtLeast(1) ?: nextDisplayOrder
                     val member = IscebMember(
                         id = initialMember?.id ?: "member-${UUID.randomUUID()}",
-                        photoUri = initialMember?.photoUri ?: "",
-                        builtInPhotoKey = initialMember?.builtInPhotoKey ?: "",
+                        photoUri = if (clearExistingPhoto) "" else (initialMember?.photoUri ?: ""),
+                        photoUrl = if (clearExistingPhoto) "" else (initialMember?.photoUrl ?: ""),
+                        builtInPhotoKey = if (clearExistingPhoto) "" else (initialMember?.builtInPhotoKey ?: ""),
                         fullName = fullName.trim(),
                         designation = designation.trim(),
                         professionalIdentity = professionalIdentity.trim(),

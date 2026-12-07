@@ -302,6 +302,8 @@ let verifiedAdminSessionId = null;
 let pendingStudentPhotoDataUrl = "";
 let pendingEditStudentPhotoDataUrl = "";
 let pendingEditStudentPhotoCleared = false;
+let pendingMemberPhotoDataUrl = "";
+let pendingMemberPhotoCleared = false;
 let noticeCategoryFilter = "ALL";
 let noticeComposerPickedFile = null;
 let noticeComposerRemoveAttachment = false;
@@ -3956,6 +3958,10 @@ function renderLearning() {
 
 function getMemberPhotoSrc(member) {
   if (member?.photoUrl) return member.photoUrl;
+  const uri = typeof member?.photoUri === "string" ? member.photoUri.trim() : "";
+  if (uri && (uri.startsWith("http://") || uri.startsWith("https://") || uri.startsWith("data:image/"))) {
+    return uri;
+  }
   const map = {
     amirul: "./admin-amirul.webp",
     hasina: "./member-hasina.webp",
@@ -6275,9 +6281,31 @@ function setupListeners() {
       }
     } else if (action === "add-member" || action === "edit-member") {
       const member = action === "edit-member" ? state.members.find((m) => m.id === actBtn.dataset.memberId) : null;
+      pendingMemberPhotoDataUrl = "";
+      pendingMemberPhotoCleared = false;
+      const existingSrc = member ? getMemberPhotoSrc(member) : "";
+      const initials = String(member?.fullName || "IM")
+        .split(" ")
+        .filter((w) => w && w.toLowerCase() !== "md.")
+        .slice(0, 2)
+        .map((w) => w[0].toUpperCase())
+        .join("") || "IM";
       openModal(
         member ? "Edit ISCEB Member" : "Add ISCEB Member",
         `<form id="memberCrudForm" data-member-id="${escapeHtml(member?.id || "")}" style="display: grid; gap: 10px;">
+          <div style="display: flex; align-items: center; gap: 12px; padding: 10px 12px; border: 1px solid var(--border); border-radius: 12px; background: var(--surface-muted);">
+            <div id="memPhotoPreviewWrap" data-initials="${escapeHtml(initials)}" style="width: 58px; height: 58px; border-radius: 50%; overflow: hidden; border: 2px solid var(--gold); background: var(--navy); color: var(--gold); display: grid; place-items: center; font-weight: 800; font-size: 18px; flex-shrink: 0;">
+              ${existingSrc ? `<img src="${escapeHtml(existingSrc)}" alt="${escapeHtml(member?.fullName || "Member Photo")}" style="width: 100%; height: 100%; object-fit: cover; object-position: center 20%;" />` : `<span>${escapeHtml(initials)}</span>`}
+            </div>
+            <div style="min-width: 0; flex: 1;">
+              <div style="font-size: 12.5px; font-weight: 700; color: var(--navy); margin-bottom: 6px;">Member Photo (JPG / PNG / WebP)</div>
+              <div style="display: flex; gap: 8px; flex-wrap: wrap;">
+                <label id="memPhotoUploadLabel" for="memPhotoInput" class="btn btn-outline btn-sm" style="cursor: pointer;">${existingSrc ? "Change Photo" : "Upload Photo"}</label>
+                <input type="file" id="memPhotoInput" accept="image/*" style="display: none;" />
+                <button type="button" id="memPhotoRemoveBtn" class="btn btn-outline btn-sm" data-modal-action="clear-member-photo" style="${existingSrc ? "" : "display: none; "}color: var(--err); border-color: rgba(185,28,28,0.35);">Remove Photo</button>
+              </div>
+            </div>
+          </div>
           <input type="text" id="memName" class="input" placeholder="Full Name" value="${escapeHtml(member?.fullName || "")}" required />
           <input type="text" id="memDesig" class="input" placeholder="Designation" value="${escapeHtml(member?.designation || "")}" required />
           <input type="text" id="memOrg" class="input" placeholder="Organization / Role in ISCEB" value="${escapeHtml(member?.roleInIsceb || "")}" />
@@ -6291,6 +6319,18 @@ function setupListeners() {
       saveState();
       showToast("Member removed from directory.");
       render();
+      if (cloudUser && isAuthorizedCloudAdminEmail(cloudUser.email)) {
+        pushCurriculumToFirestore({
+          versionTag: state.manifest.versionTag || "v1.6.0",
+          versionCode: Number(state.manifest.versionCode || 106) + 1,
+          releaseNotes: "Removed member from ISCEB Directory",
+          announcement: state.manifest.announcement || "",
+          apkVersionName: state.manifest.latestApkVersionName || "1.6",
+          apkVersionCode: state.manifest.latestApkVersionCode || 7,
+          apkUrl: state.manifest.apkDownloadUrl || FIREBASE_CONFIG.apkDownloadUrl,
+          skipPendingSync: true
+        });
+      }
     } else if (action === "move-member-up") {
       const idx = state.members.findIndex((m) => m.id === actBtn.dataset.memberId);
       if (idx > 0) {
@@ -6298,6 +6338,18 @@ function setupListeners() {
         state.members.forEach((m, i) => { m.displayOrder = i + 1; });
         saveState();
         render();
+        if (cloudUser && isAuthorizedCloudAdminEmail(cloudUser.email)) {
+          pushCurriculumToFirestore({
+            versionTag: state.manifest.versionTag || "v1.6.0",
+            versionCode: Number(state.manifest.versionCode || 106) + 1,
+            releaseNotes: "Reordered ISCEB Members Directory",
+            announcement: state.manifest.announcement || "",
+            apkVersionName: state.manifest.latestApkVersionName || "1.6",
+            apkVersionCode: state.manifest.latestApkVersionCode || 7,
+            apkUrl: state.manifest.apkDownloadUrl || FIREBASE_CONFIG.apkDownloadUrl,
+            skipPendingSync: true
+          });
+        }
       }
     } else if (action === "filter-notice-category") {
       noticeCategoryFilter = actBtn.dataset.category || "ALL";
@@ -6724,6 +6776,19 @@ function setupListeners() {
         wrap.innerHTML = `<span>${escapeHtml(initials)}</span>`;
       }
       showToast("Photo cleared — tap Save Student Profile to apply.");
+    } else if (modalAction === "clear-member-photo") {
+      pendingMemberPhotoDataUrl = "";
+      pendingMemberPhotoCleared = true;
+      const wrap = document.getElementById("memPhotoPreviewWrap");
+      if (wrap) {
+        const initials = wrap.dataset.initials || "IM";
+        wrap.innerHTML = `<span>${escapeHtml(initials)}</span>`;
+      }
+      const lbl = document.getElementById("memPhotoUploadLabel");
+      if (lbl) lbl.textContent = "Upload Photo";
+      const rmBtn = document.getElementById("memPhotoRemoveBtn");
+      if (rmBtn) rmBtn.style.display = "none";
+      showToast("Member photo cleared — tap Save Member Profile to apply.");
     } else if (modalAction === "connect-google-and-sync-pending") {
       closeModal();
       signInWithGoogleCloud();
@@ -6827,6 +6892,29 @@ function setupListeners() {
       if (file && titleInp && !titleInp.value.trim()) {
         titleInp.value = file.name;
       }
+    } else if (e.target.id === "memPhotoInput") {
+      const file = e.target.files?.[0];
+      e.target.value = "";
+      if (!file) return;
+      resizePhotoFileToDataUrl(file).then((dataUrl) => {
+        if (!dataUrl) {
+          showToast("Could not load selected member photo.", true);
+          return;
+        }
+        pendingMemberPhotoDataUrl = dataUrl;
+        pendingMemberPhotoCleared = false;
+        const wrap = document.getElementById("memPhotoPreviewWrap");
+        if (wrap) {
+          wrap.innerHTML = `<img src="${escapeHtml(dataUrl)}" alt="Member Photo Preview" style="width: 100%; height: 100%; object-fit: cover; object-position: center 20%;" />`;
+        }
+        const lbl = document.getElementById("memPhotoUploadLabel");
+        if (lbl) lbl.textContent = "Change Photo";
+        const rmBtn = document.getElementById("memPhotoRemoveBtn");
+        if (rmBtn) rmBtn.style.display = "";
+        showToast("Member photo selected — tap Save Member Profile.");
+      }).catch(() => {
+        showToast("Could not load selected member photo.", true);
+      });
     }
   });
 
@@ -6960,24 +7048,58 @@ function setupListeners() {
       render();
     } else if (e.target.id === "memberCrudForm") {
       const existingId = e.target.dataset.memberId;
+      const existing = existingId ? state.members.find((m) => m.id === existingId) : null;
+      const fullName = document.getElementById("memName").value.trim();
+      const designation = document.getElementById("memDesig").value.trim();
+      if (!fullName || !designation) {
+        showToast("Member Full Name and Designation are required.", true);
+        return;
+      }
+      const nextPhotoUrl = pendingMemberPhotoCleared
+        ? ""
+        : (pendingMemberPhotoDataUrl || existing?.photoUrl || "");
+      const nextBuiltInKey = (pendingMemberPhotoCleared || pendingMemberPhotoDataUrl)
+        ? ""
+        : (existing?.builtInPhotoKey || "");
+      const nextPhotoUri = (nextPhotoUrl.startsWith("data:image/") || nextPhotoUrl.startsWith("http://") || nextPhotoUrl.startsWith("https://"))
+        ? nextPhotoUrl
+        : (pendingMemberPhotoCleared ? "" : (existing?.photoUri || ""));
       const record = {
         id: existingId || `member-${Date.now()}`,
-        fullName: document.getElementById("memName").value.trim(),
-        designation: document.getElementById("memDesig").value.trim(),
+        photoUrl: nextPhotoUrl,
+        photoUri: nextPhotoUri,
+        builtInPhotoKey: nextBuiltInKey,
+        fullName,
+        designation,
         roleInIsceb: document.getElementById("memOrg").value.trim(),
         contactInformation: document.getElementById("memContact").value.trim(),
         biography: document.getElementById("memBio").value.trim(),
-        displayOrder: existingId ? state.members.find((m) => m.id === existingId)?.displayOrder || 9 : state.members.length + 1
+        displayOrder: existing ? existing.displayOrder || 9 : state.members.length + 1,
+        updatedAt: Date.now()
       };
       if (existingId) {
         state.members = state.members.map((m) => (m.id === existingId ? { ...m, ...record } : m));
       } else {
         state.members.push(record);
       }
+      pendingMemberPhotoDataUrl = "";
+      pendingMemberPhotoCleared = false;
       saveState();
       closeModal();
       showToast("ISCEB Directory updated.");
       render();
+      if (cloudUser && isAuthorizedCloudAdminEmail(cloudUser.email)) {
+        pushCurriculumToFirestore({
+          versionTag: state.manifest.versionTag || "v1.6.0",
+          versionCode: Number(state.manifest.versionCode || 106) + 1,
+          releaseNotes: `${existingId ? "Updated" : "Added"} ISCEB Member: ${fullName}`,
+          announcement: state.manifest.announcement || "",
+          apkVersionName: state.manifest.latestApkVersionName || "1.6",
+          apkVersionCode: state.manifest.latestApkVersionCode || 7,
+          apkUrl: state.manifest.apkDownloadUrl || FIREBASE_CONFIG.apkDownloadUrl,
+          skipPendingSync: true
+        });
+      }
     } else if (e.target.id === "noticeComposerForm") {
       if (!isAdminUser()) return;
       const existingId = e.target.dataset.noticeId || "";

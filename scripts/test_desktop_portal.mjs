@@ -1053,3 +1053,14 @@ test("Notice Board is wired in top-left workspace menu with write/upload compose
   assert.ok(appJs.includes('id="noticeComposerForm"') && appJs.includes('id="noticeFileInput"'));
   assert.ok(appJs.includes("c.settings.noticesJson"));
 });
+
+test("Add/Edit ISCEB Member modal supports photo upload preview, removal, and Firestore sync", () => {
+  const appJs = fs.readFileSync("./public/desktop/app.js", "utf8");
+  assert.ok(appJs.includes('id="memberCrudForm"'));
+  assert.ok(appJs.includes('id="memPhotoInput"') && appJs.includes('accept="image/*"'));
+  assert.ok(appJs.includes('id="memPhotoPreviewWrap"'));
+  assert.ok(appJs.includes('data-modal-action="clear-member-photo"'));
+  assert.ok(appJs.includes("pendingMemberPhotoDataUrl") && appJs.includes("pendingMemberPhotoCleared"));
+  assert.ok(appJs.includes('releaseNotes: `${existingId ? "Updated" : "Added"} ISCEB Member: ${fullName}`'));
+});
+

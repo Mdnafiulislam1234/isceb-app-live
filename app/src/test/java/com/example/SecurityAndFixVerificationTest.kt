@@ -399,4 +399,35 @@ class SecurityAndFixVerificationTest {
         composeTestRule.waitForIdle()
         assertTrue(deletedTriggered)
     }
+
+    @Test
+    fun `notice board crud persists across repository reloads and preserves permanent app urls`() {
+        assertEquals(
+            "https://mdnafiulislam1234.github.io/isceb-app-live/apk.html",
+            AppUpdateConfig.DEFAULT_DOWNLOAD_PAGE_URL
+        )
+        assertTrue(repository.notices.value.isNotEmpty())
+
+        val notice = com.example.model.NoticeItem(
+            id = "notice-test-99",
+            title = "PGD Midterm Circular",
+            message = "Please review Module 3 guidelines.",
+            category = com.example.model.NoticeCategory.URGENT,
+            isPinned = true,
+            createdByName = "Md. Nafiul Islam Nahin"
+        )
+        repository.upsertNotice(notice)
+        assertEquals("notice-test-99", repository.notices.value.first().id)
+
+        val reloadedRepo = SupplyChainRepository(context)
+        assertTrue(reloadedRepo.notices.value.any { it.id == "notice-test-99" && it.title == "PGD Midterm Circular" })
+        assertTrue(reloadedRepo.getSerializedNotices().contains("PGD Midterm Circular"))
+
+        reloadedRepo.togglePinNotice("notice-test-99")
+        assertFalse(reloadedRepo.notices.value.first { it.id == "notice-test-99" }.isPinned)
+
+        reloadedRepo.deleteNotice("notice-test-99")
+        assertFalse(reloadedRepo.notices.value.any { it.id == "notice-test-99" })
+    }
 }
+

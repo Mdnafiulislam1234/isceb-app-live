@@ -21,6 +21,8 @@ import {
   evaluateCertificateEligibility,
   isCloudSyncedMedia,
   normalizeAboutIsceb,
+  normalizeNotices,
+  DEFAULT_NOTICES,
   parseMcqQuestionsFromText,
   splitBytesIntoLessonFileChunks
 } from "../public/desktop/curriculum-data.js";
@@ -976,3 +978,78 @@ test("Google Play compliance isolates REQUEST_INSTALL_PACKAGES to debug APK buil
   assert.ok(firestoreRules.includes("allow delete: if isSignedIn() && request.auth.uid == userId && !isAdmin();"));
 });
 
+test("Notice Board is wired in top-left workspace menu with write/upload composer, cloud sync, and intact permanent links", () => {
+  assert.ok(Array.isArray(DEFAULT_NOTICES) && DEFAULT_NOTICES.length >= 1);
+
+  const customNotices = normalizeNotices([
+    {
+      id: "notice-unpinned",
+      title: "Regular Circular",
+      message: "Regular class timing update.",
+      category: "GENERAL",
+      isPinned: false,
+      updatedAtMs: 2000
+    },
+    {
+      id: "notice-pinned",
+      title: "Urgent Exam Notice",
+      message: "Download exam routine attached.",
+      category: "URGENT",
+      isPinned: true,
+      updatedAtMs: 1000,
+      attachment: {
+        id: "att-1",
+        type: "PDF",
+        fileName: "Exam_Routine.pdf",
+        url: "blob:https://example.com/local-only",
+        cloudFileId: "notice_cf_1",
+        cloudChunkCount: 1
+      }
+    },
+    {
+      id: "notice-unsynced",
+      title: "Local Draft Notice",
+      message: "Draft file not synced yet",
+      category: "GENERAL",
+      isPinned: false,
+      updatedAtMs: 3000,
+      attachment: {
+        id: "att-local",
+        type: "PDF",
+        fileName: "Draft.pdf",
+        url: "blob:https://example.com/draft",
+        cloudFileId: "",
+        cloudChunkCount: 0
+      }
+    }
+  ]);
+
+  assert.equal(customNotices.length, 3);
+  assert.equal(customNotices[0].id, "notice-pinned", "Pinned notice must sort first");
+  assert.equal(customNotices[1].id, "notice-unsynced");
+
+  const catalogWithNotices = buildFirestoreCatalogPayload({
+    authorUid: "admin-uid-123",
+    versionCode: 130,
+    modules: INITIAL_MODULES,
+    classes: INITIAL_CLASSES,
+    notices: customNotices,
+    isCreate: false,
+    serverTimestampToken: "TS"
+  });
+  const parsedNotices = JSON.parse(catalogWithNotices.settings.noticesJson);
+  assert.equal(parsedNotices.length, 3);
+  assert.equal(parsedNotices[0].attachment.cloudFileId, "notice_cf_1");
+  assert.equal(parsedNotices[0].attachment.url, "", "Ephemeral blob URLs must be stripped before Firestore sync");
+  assert.equal(parsedNotices[1].attachment, null, "Unsynced local-only attachment must not leak into Firestore catalog");
+
+  const desktopHtml = fs.readFileSync("./public/desktop/index.html", "utf8");
+  assert.ok(desktopHtml.includes('id="mobileMenuToggleBtn"'));
+  assert.ok(desktopHtml.includes('data-view="notices"') && desktopHtml.includes("Notice Board"));
+  assert.ok(desktopHtml.includes('id="navNoticesCount"'));
+
+  const appJs = fs.readFileSync("./public/desktop/app.js", "utf8");
+  assert.ok(appJs.includes("function renderNoticeBoard()") && appJs.includes("function openNoticeComposerModal("));
+  assert.ok(appJs.includes('id="noticeComposerForm"') && appJs.includes('id="noticeFileInput"'));
+  assert.ok(appJs.includes("c.settings.noticesJson"));
+});

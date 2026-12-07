@@ -528,3 +528,23 @@ sealed class ApkDownloadState {
         val canRetry: Boolean = true
     ) : ApkDownloadState()
 }
+
+enum class NoticeCategory(val label: String) {
+    GENERAL("General Notice"),
+    SCHEDULE("Class Schedule"),
+    EXAM("Exam & Assessment"),
+    URGENT("Urgent Circular")
+}
+
+data class NoticeItem(
+    val id: String = "notice-${System.currentTimeMillis()}-${UUID.randomUUID().toString().take(4)}",
+    val title: String,
+    val message: String,
+    val category: NoticeCategory = NoticeCategory.GENERAL,
+    val isPinned: Boolean = false,
+    val createdByName: String = "ISCEB Administration",
+    val createdAtMs: Long = System.currentTimeMillis(),
+    val updatedAtMs: Long = System.currentTimeMillis(),
+    val attachment: LessonMedia? = null
+)
+

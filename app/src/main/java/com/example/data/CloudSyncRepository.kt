@@ -57,7 +57,8 @@ data class CloudCatalogSnapshot(
     val developerProfileJson: String = "",
     val membersJson: String = "",
     val examsJson: String = "",
-    val assignmentsJson: String = ""
+    val assignmentsJson: String = "",
+    val noticesJson: String = ""
 )
 
 sealed class RemoteManifestFetchResult {
@@ -150,7 +151,8 @@ class CloudSyncRepository(
         developerProfileJson: String = "",
         membersJson: String = "",
         examsJson: String = "",
-        assignmentsJson: String = ""
+        assignmentsJson: String = "",
+        noticesJson: String = ""
     ): Result<Unit> {
         val uid = requireUserId()
         val manifestRef = db.collection(COLLECTION_MANIFESTS).document(LIVE_DOC_ID)
@@ -185,7 +187,8 @@ class CloudSyncRepository(
                 developerProfileJson = developerProfileJson,
                 membersJson = membersJson,
                 examsJson = examsJson,
-                assignmentsJson = assignmentsJson
+                assignmentsJson = assignmentsJson,
+                noticesJson = noticesJson
             )
             if (!catalogSnap.exists()) {
                 val createPayload = mutableMapOf<String, Any>().apply {
@@ -1035,7 +1038,8 @@ class CloudSyncRepository(
         developerProfileJson: String = "",
         membersJson: String = "",
         examsJson: String = "",
-        assignmentsJson: String = ""
+        assignmentsJson: String = "",
+        noticesJson: String = ""
     ): Map<String, Any> {
         val moduleMaps = modules.map { mod ->
             mapOf(
@@ -1103,6 +1107,7 @@ class CloudSyncRepository(
             if (membersJson.isNotBlank()) put("membersJson", membersJson)
             if (examsJson.isNotBlank()) put("examsJson", examsJson)
             if (assignmentsJson.isNotBlank()) put("assignmentsJson", assignmentsJson)
+            if (noticesJson.isNotBlank()) put("noticesJson", noticesJson)
         }
         return mapOf(
             "versionCode" to versionCode.toLong(),
@@ -1285,7 +1290,8 @@ class CloudSyncRepository(
             developerProfileJson = rawSettings["developerProfileJson"] as? String ?: "",
             membersJson = rawSettings["membersJson"] as? String ?: "",
             examsJson = rawSettings["examsJson"] as? String ?: "",
-            assignmentsJson = rawSettings["assignmentsJson"] as? String ?: ""
+            assignmentsJson = rawSettings["assignmentsJson"] as? String ?: "",
+            noticesJson = rawSettings["noticesJson"] as? String ?: ""
         )
     }
 

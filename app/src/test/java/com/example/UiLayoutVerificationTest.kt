@@ -13,7 +13,9 @@ import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollToNode
+import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.unit.dp
 import androidx.test.core.app.ApplicationProvider
@@ -23,11 +25,16 @@ import com.example.model.CertificateEligibility
 import com.example.model.CertificateRecord
 import com.example.model.CertificateStatus
 import com.example.model.CertificationEligibilityStatus
+import com.example.model.LessonMedia
+import com.example.model.MediaType
+import com.example.model.NoticeCategory
+import com.example.model.NoticeItem
 import com.example.model.UserProgress
 import com.example.ui.components.CertificatePreviewCard
 import com.example.ui.screens.ClassDetailScreen
 import com.example.ui.screens.ModuleDetailScreen
 import com.example.ui.screens.MyLearningScreen
+import com.example.ui.screens.NoticeBoardScreen
 import com.example.ui.theme.MyApplicationTheme
 import com.example.util.CertificatePdfGenerator
 import org.junit.Assert.assertEquals
@@ -437,10 +444,79 @@ class UiLayoutVerificationTest {
         composeTestRule.onNodeWithTag("card_isceb_workspace_hub", useUnmergedTree = true).assertIsDisplayed()
         composeTestRule.onNodeWithText("Courses & Lectures", useUnmergedTree = true).assertIsDisplayed()
         composeTestRule.onNodeWithText("Exams & Assignments", useUnmergedTree = true).assertIsDisplayed()
+        composeTestRule.onNodeWithTag("desktop_nav_notice_board", useUnmergedTree = true).assertIsDisplayed()
+        composeTestRule.onNodeWithText("Notice Board", useUnmergedTree = true).assertIsDisplayed()
         composeTestRule.onNodeWithText("My Learning & Certificate", useUnmergedTree = true).assertIsDisplayed()
         composeTestRule.onNodeWithText("ISCEB Directory & Team", useUnmergedTree = true).assertIsDisplayed()
         composeTestRule.onNodeWithText("Admin Governance", useUnmergedTree = true).assertIsDisplayed()
         composeTestRule.onNodeWithTag("btn_workspace_check_update", useUnmergedTree = true).assertIsDisplayed()
         composeTestRule.onNodeWithTag("btn_workspace_apk_portal", useUnmergedTree = true).assertIsDisplayed()
     }
+
+    @Test
+    fun `notice board screen renders write and upload composer and notices at 360dp`() {
+        val sampleNotices = listOf(
+            NoticeItem(
+                id = "n-1",
+                title = "Final Examination Routine Published",
+                message = "Download the official PGD-SCM routine PDF below.",
+                category = NoticeCategory.EXAM,
+                isPinned = true,
+                createdByName = "Md. Nafiul Islam Nahin",
+                attachment = LessonMedia(
+                    id = "att-pdf-1",
+                    type = MediaType.PDF,
+                    fileName = "PGD_Exam_Routine.pdf",
+                    fileSizeFormatted = "420 KB",
+                    fileSizeBytes = 420_000L,
+                    title = "PGD Exam Routine PDF"
+                )
+            )
+        )
+        var savedTitle = ""
+
+        composeTestRule.setContent {
+            MyApplicationTheme {
+                Box(modifier = Modifier.width(360.dp)) {
+                    NoticeBoardScreen(
+                        notices = sampleNotices,
+                        canManageNotices = true,
+                        isCloudSyncConnected = true,
+                        uploadProgress = null,
+                        uploadByteStatus = null,
+                        onBack = {},
+                        onRequestAdminLogin = {},
+                        onOpenCloudSync = {},
+                        onSaveNotice = { _, title, _, _, _, _, _, _, _, _, onComplete ->
+                            savedTitle = title
+                            onComplete(true)
+                        },
+                        onDeleteNotice = {},
+                        onTogglePinNotice = {},
+                        onOpenAttachment = {},
+                        onDownloadAttachment = {}
+                    )
+                }
+            }
+        }
+        composeTestRule.waitForIdle()
+
+        composeTestRule.onNodeWithText("Notice Board", useUnmergedTree = true).assertIsDisplayed()
+        composeTestRule.onNodeWithTag("btn_write_upload_notice").assertIsDisplayed()
+        composeTestRule.onNodeWithTag("notice_card_n-1", useUnmergedTree = true).assertIsDisplayed()
+        composeTestRule.onNodeWithTag("btn_open_notice_attachment_n-1", useUnmergedTree = true).assertIsDisplayed()
+
+        composeTestRule.onNodeWithTag("btn_write_upload_notice").performClick()
+        composeTestRule.waitForIdle()
+
+        composeTestRule.onNodeWithTag("input_notice_title").performTextInput("Class Schedule Circular")
+        composeTestRule.onNodeWithTag("input_notice_message").performTextInput("Friday session starts at 9:00 PM.")
+        composeTestRule.onNodeWithTag("btn_notice_pick_doc").assertIsDisplayed()
+        composeTestRule.onNodeWithTag("btn_notice_pick_image").assertIsDisplayed()
+        composeTestRule.onNodeWithTag("btn_publish_notice").performClick()
+        composeTestRule.waitForIdle()
+
+        assertEquals("Class Schedule Circular", savedTitle)
+    }
 }
+

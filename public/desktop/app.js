@@ -6,6 +6,7 @@ import {
   DEFAULT_FOUNDER,
   DEFAULT_MEMBERS,
   DEFAULT_MEMBERS_ROSTER_VERSION,
+  DEFAULT_NOTICES,
   FIREBASE_CONFIG,
   INITIAL_ASSIGNMENTS,
   INITIAL_CLASSES,
@@ -20,6 +21,7 @@ import {
   evaluateCertificateEligibility,
   isCloudSyncedMedia,
   normalizeAboutIsceb,
+  normalizeNotices,
   parseMcqQuestionsFromText,
   splitBytesIntoLessonFileChunks
 } from "./curriculum-data.js";
@@ -200,6 +202,7 @@ function loadState() {
           savedRosterVer < DEFAULT_MEMBERS_ROSTER_VERSION
         ),
         aboutIsceb: normalizeAboutIsceb(parsed.aboutIsceb),
+        notices: parsed.notices !== undefined ? normalizeNotices(parsed.notices) : structuredClone(DEFAULT_NOTICES),
         progressByUser: parsed.progressByUser || {},
         examAttemptsByUser: parsed.examAttemptsByUser || {},
         assignmentSubmissionsByUser: parsed.assignmentSubmissionsByUser || {},
@@ -250,6 +253,7 @@ function loadState() {
     founderProfile: structuredClone(DEFAULT_FOUNDER),
     developerProfile: structuredClone(DEFAULT_DEVELOPER),
     aboutIsceb: structuredClone(DEFAULT_ABOUT_ISCEB),
+    notices: structuredClone(DEFAULT_NOTICES),
     progressByUser: {},
     examAttemptsByUser: {},
     assignmentSubmissionsByUser: {},
@@ -298,6 +302,9 @@ let verifiedAdminSessionId = null;
 let pendingStudentPhotoDataUrl = "";
 let pendingEditStudentPhotoDataUrl = "";
 let pendingEditStudentPhotoCleared = false;
+let noticeCategoryFilter = "ALL";
+let noticeComposerPickedFile = null;
+let noticeComposerRemoveAttachment = false;
 const localAttachmentUrls = new Map();
 const localAttachmentBlobs = new Map();
 const cachedMediaIdbKeys = new Set();
@@ -2077,6 +2084,12 @@ function applyRemoteCatalogData(c) {
       if (c.settings.founderProfileJson) state.founderProfile = JSON.parse(c.settings.founderProfileJson);
       if (c.settings.developerProfileJson) state.developerProfile = sanitizeDeveloperProfile(JSON.parse(c.settings.developerProfileJson));
       if (c.settings.aboutIscebJson) state.aboutIsceb = normalizeAboutIsceb(JSON.parse(c.settings.aboutIscebJson));
+      if (typeof c.settings.noticesJson === "string" && c.settings.noticesJson.trim()) {
+        const remoteNotices = JSON.parse(c.settings.noticesJson);
+        if (Array.isArray(remoteNotices)) {
+          state.notices = normalizeNotices(remoteNotices);
+        }
+      }
       if (c.settings.examsJson) {
         const remoteExams = JSON.parse(c.settings.examsJson);
         if (Array.isArray(remoteExams) && remoteExams.length) {
@@ -2207,6 +2220,7 @@ async function pushCurriculumToFirestore({ versionTag, versionCode, releaseNotes
       developerProfile: state.developerProfile,
       members: state.members,
       aboutIsceb: state.aboutIsceb,
+      notices: state.notices,
       isCreate: !existingCatalog.exists(),
       serverTimestampToken: serverTimestamp()
     });
@@ -2242,6 +2256,10 @@ function updateChromeBadges() {
   const hasEarnedCert = stats.certEligible && Boolean(state.certificatesByUser[user.id]);
   document.getElementById("navCertStatus").textContent = hasEarnedCert ? "Issued" : stats.certEligible ? "Ready" : "Locked";
   document.getElementById("navMembersCount").textContent = String(state.members.length);
+  const navNoticesCount = document.getElementById("navNoticesCount");
+  if (navNoticesCount) {
+    navNoticesCount.textContent = String((state.notices || []).length);
+  }
   document.getElementById("navAdminRoleBadge").textContent = user.role === "ADMIN" ? "Admin" : "Student";
   const navProfileBadge = document.getElementById("navProfileBadge");
   if (navProfileBadge) {
@@ -4130,6 +4148,191 @@ function parseAboutContactLines(text) {
     .filter(Boolean);
 }
 
+const NOTICE_CATEGORY_LABELS = {
+  GENERAL: { label: "General Notice", badgeClass: "badge-green" },
+  SCHEDULE: { label: "Class Schedule", badgeClass: "badge-navy" },
+  EXAM: { label: "Exam & Assessment", badgeClass: "badge-gold" },
+  URGENT: { label: "Urgent Circular", badgeClass: "badge-red" }
+};
+
+function formatNoticeTimestamp(ms) {
+  try {
+    return new Date(Number(ms || Date.now())).toLocaleString(undefined, {
+      year: "numeric",
+      month: "short",
+      day: "2-digit",
+      hour: "2-digit",
+      minute: "2-digit"
+    });
+  } catch (_) {
+    return "Recent";
+  }
+}
+
+function renderNoticeBoard() {
+  const allNotices = normalizeNotices(state.notices);
+  const filtered =
+    noticeCategoryFilter === "ALL"
+      ? allNotices
+      : allNotices.filter((n) => n.category === noticeCategoryFilter);
+  const isAdmin = isAdminUser();
+
+  const filterButtons = [
+    { key: "ALL", label: `All (${allNotices.length})` },
+    { key: "GENERAL", label: `General (${allNotices.filter((n) => n.category === "GENERAL").length})` },
+    { key: "SCHEDULE", label: `Schedule (${allNotices.filter((n) => n.category === "SCHEDULE").length})` },
+    { key: "EXAM", label: `Exam (${allNotices.filter((n) => n.category === "EXAM").length})` },
+    { key: "URGENT", label: `Urgent (${allNotices.filter((n) => n.category === "URGENT").length})` }
+  ]
+    .map(
+      (f) => `<button type="button" class="btn btn-sm ${noticeCategoryFilter === f.key ? "btn-primary" : "btn-outline"}" data-action="filter-notice-category" data-category="${f.key}">${escapeHtml(f.label)}</button>`
+    )
+    .join("");
+
+  const cardsHtml = filtered.length
+    ? filtered
+        .map((notice) => {
+          const catMeta = NOTICE_CATEGORY_LABELS[notice.category] || NOTICE_CATEGORY_LABELS.GENERAL;
+          const att = notice.attachment;
+          const isCloudSynced = att ? isCloudSyncedMedia(att) : false;
+          const attHtml = att
+            ? `<div style="margin-top: 10px; padding: 10px 12px; border-radius: 10px; border: 1px solid rgba(7,26,51,0.16); background: #fff; display: flex; justify-content: space-between; align-items: center; gap: 10px; flex-wrap: wrap;">
+                <div style="min-width: 0; flex: 1 1 200px;">
+                  <div style="font-weight: 700; color: var(--navy); font-size: 13.5px; word-break: break-word;">${escapeHtml(att.title || att.fileName || "Notice Attachment")}</div>
+                  <div style="font-size: 11.5px; color: var(--muted); margin-top: 2px;">
+                    ${escapeHtml(att.type || "DOCUMENT")} &bull; ${escapeHtml(att.fileSizeFormatted || "Attachment")} ${isCloudSynced ? "&bull; Cloud Synced" : "&bull; Local Cached"}
+                  </div>
+                </div>
+                <button type="button" class="btn btn-primary btn-sm" data-action="open-notice-attachment" data-notice-id="${escapeHtml(notice.id)}">Open / Download</button>
+              </div>`
+            : "";
+
+          const adminControls = isAdmin
+            ? `<div style="display: flex; gap: 6px; flex-wrap: wrap;">
+                <button type="button" class="btn btn-outline btn-sm" data-action="toggle-pin-notice" data-notice-id="${escapeHtml(notice.id)}">${notice.isPinned ? "Unpin" : "Pin Top"}</button>
+                <button type="button" class="btn btn-outline btn-sm" data-action="edit-notice" data-notice-id="${escapeHtml(notice.id)}">Edit</button>
+                <button type="button" class="btn btn-danger btn-sm" data-action="delete-notice" data-notice-id="${escapeHtml(notice.id)}">Delete</button>
+              </div>`
+            : "";
+
+          return `
+            <div class="card" style="margin-bottom: 14px; border: ${notice.isPinned ? "1.5px solid var(--gold)" : "1px solid var(--border)"}; background: ${notice.isPinned ? "#FFFDF5" : "#fff"};">
+              <div style="display: flex; justify-content: space-between; align-items: center; gap: 8px; flex-wrap: wrap; margin-bottom: 8px;">
+                <div style="display: flex; gap: 6px; align-items: center; flex-wrap: wrap;">
+                  <span class="badge ${catMeta.badgeClass}">${escapeHtml(catMeta.label)}</span>
+                  ${notice.isPinned ? `<span class="badge badge-navy" style="border: 1px solid var(--gold); color: var(--gold-soft);">PINNED</span>` : ""}
+                </div>
+                <span style="font-size: 11.5px; color: var(--muted);">${escapeHtml(formatNoticeTimestamp(notice.updatedAtMs))}</span>
+              </div>
+              <h3 style="margin: 0 0 6px; color: var(--navy); font-size: 16.5px; line-height: 1.35;">${escapeHtml(notice.title)}</h3>
+              ${notice.message ? `<p style="margin: 0; font-size: 13.8px; line-height: 1.65; color: #334155; white-space: pre-line;">${escapeHtml(notice.message)}</p>` : ""}
+              ${attHtml}
+              <div style="margin-top: 12px; padding-top: 10px; border-top: 1px solid var(--border); display: flex; justify-content: space-between; align-items: center; gap: 10px; flex-wrap: wrap;">
+                <span style="font-size: 11.5px; color: var(--muted);">Posted by <strong>${escapeHtml(notice.createdByName || "ISCEB Administration")}</strong></span>
+                ${adminControls}
+              </div>
+            </div>
+          `;
+        })
+        .join("")
+    : `<div class="card" style="text-align: center; padding: 28px;">
+        <h3 style="margin: 0 0 6px; color: var(--navy);">No Notices Found</h3>
+        <p style="margin: 0; color: var(--muted); font-size: 13.5px;">Official announcements, exam updates, and downloadable circular files will appear here automatically.</p>
+      </div>`;
+
+  return `
+    <div class="card card-navy" style="margin-bottom: 16px;">
+      <div style="display: flex; justify-content: space-between; align-items: center; gap: 12px; flex-wrap: wrap;">
+        <div style="min-width: 0; flex: 1 1 240px;">
+          <span class="badge badge-gold">ISCEB NOTICE BOARD</span>
+          <h2 style="margin: 6px 0 4px; color: #fff; font-size: 20px;">Institutional Notice Board (${allNotices.length})</h2>
+          <p style="margin: 0; font-size: 12.5px; color: #CBD5E1;">Write announcements or upload PDF, Image &amp; Circular files that auto-sync across Web and Android.</p>
+        </div>
+        <button type="button" class="btn btn-gold" id="openNoticeComposerBtn" data-action="open-notice-composer">
+          + Write / Upload Notice
+        </button>
+      </div>
+    </div>
+
+    <div class="card" style="margin-bottom: 16px; padding: 12px 14px;">
+      <div style="display: flex; gap: 8px; flex-wrap: wrap; align-items: center;">
+        ${filterButtons}
+      </div>
+    </div>
+
+    ${cardsHtml}
+  `;
+}
+
+function openNoticeComposerModal(editNoticeId = "") {
+  if (!isAdminUser()) {
+    openModal(
+      "Admin Access Required",
+      `<div style="display: grid; gap: 12px; font-size: 13.5px;">
+        <p style="margin: 0; color: var(--muted);">Only verified ISCEB Administrators can write, upload, or delete official notices. Sign in with your Admin credentials on Admin Governance to post notices.</p>
+        <button type="button" class="btn btn-primary" data-modal-action="go-admin-from-notice">Open Admin Login</button>
+      </div>`
+    );
+    return;
+  }
+
+  const existing = editNoticeId ? (state.notices || []).find((n) => n.id === editNoticeId) : null;
+  noticeComposerPickedFile = null;
+  noticeComposerRemoveAttachment = false;
+
+  const existingAtt = existing?.attachment || null;
+  const existingHttpUrl =
+    existingAtt && /^https?:\/\//i.test(String(existingAtt.url || "").trim()) ? existingAtt.url.trim() : "";
+
+  openModal(
+    existing ? "Edit Institutional Notice" : "Write / Upload Notice",
+    `<form id="noticeComposerForm" data-notice-id="${escapeHtml(existing?.id || "")}" style="display: grid; gap: 10px;">
+      <label style="display: grid; gap: 4px; font-size: 12.5px; font-weight: 700; color: var(--navy);">
+        Notice Headline / Title *
+        <input type="text" id="noticeTitleInput" class="input" placeholder="e.g., Final Exam Schedule & Circular" value="${escapeHtml(existing?.title || "")}" required />
+      </label>
+
+      <label style="display: grid; gap: 4px; font-size: 12.5px; font-weight: 700; color: var(--navy);">
+        Category
+        <select id="noticeCategoryInput" class="input">
+          <option value="GENERAL" ${(!existing || existing.category === "GENERAL") ? "selected" : ""}>General Notice</option>
+          <option value="SCHEDULE" ${existing?.category === "SCHEDULE" ? "selected" : ""}>Class Schedule</option>
+          <option value="EXAM" ${existing?.category === "EXAM" ? "selected" : ""}>Exam &amp; Assessment</option>
+          <option value="URGENT" ${existing?.category === "URGENT" ? "selected" : ""}>Urgent Circular</option>
+        </select>
+      </label>
+
+      <label style="display: grid; gap: 4px; font-size: 12.5px; font-weight: 700; color: var(--navy);">
+        Write Full Notice Message
+        <textarea id="noticeMessageInput" class="textarea" rows="4" placeholder="Write notice details, instructions, dates, or circular summary...">${escapeHtml(existing?.message || "")}</textarea>
+      </label>
+
+      <label style="display: flex; align-items: center; gap: 8px; font-size: 13px; font-weight: 600; color: var(--navy); cursor: pointer;">
+        <input type="checkbox" id="noticePinnedInput" ${existing?.isPinned ? "checked" : ""} />
+        Pin this notice to the top of the Notice Board
+      </label>
+
+      <div style="border-top: 1px solid var(--border); padding-top: 10px; display: grid; gap: 8px;">
+        <div style="font-size: 12.5px; font-weight: 700; color: var(--navy);">Upload Notice File (PDF, Image, Word — up to 18 MB Cloud Sync)</div>
+        <input type="file" id="noticeFileInput" class="input" accept=".pdf,image/*,.doc,.docx,.xls,.xlsx,.ppt,.pptx,.txt,.csv" />
+        <div id="noticePickedFilePreview" style="font-size: 12px; color: var(--muted);">
+          ${
+            existingAtt
+              ? `Attached: <strong>${escapeHtml(existingAtt.title || existingAtt.fileName)}</strong> (${escapeHtml(existingAtt.fileSizeFormatted || "File")}) <button type="button" class="btn btn-outline btn-sm" style="margin-left: 6px; color: var(--err);" data-modal-action="remove-notice-attachment">Remove</button>`
+              : "No file selected yet."
+          }
+        </div>
+        <input type="text" id="noticeAttTitleInput" class="input" placeholder="Attachment Display Label (optional)" value="${escapeHtml(existingAtt?.title || "")}" />
+        <input type="url" id="noticeRemoteUrlInput" class="input" placeholder="Or paste HTTPS file / circular link (optional)" value="${escapeHtml(existingHttpUrl)}" />
+      </div>
+
+      <button type="submit" class="btn btn-primary" id="noticeSubmitBtn">
+        ${existing ? "Save Notice Changes" : "Publish Notice"}
+      </button>
+    </form>`
+  );
+}
+
 function renderAboutIsceb() {
   const about = normalizeAboutIsceb(state.aboutIsceb);
   const overviewParagraphs = String(about.overview || "")
@@ -5081,6 +5284,7 @@ function render() {
     learning: ["My Learning & Official PGD Certificate", "Academic Readiness, Printable Executive Diploma & Serial Verification"],
     directory: ["ISCEB Leadership & Directory", "Founder, App Developer & Verified Faculty Members"],
     about: ["About ISCEB", "Who We Are, Mission, Vision, Core Values, Focus Areas & Contact"],
+    notices: ["Notice Board", "Official ISCEB Circulars, Announcements & Uploaded Files"],
     profile: ["Student Profile & Credentialing", "Direct Registration, Google Cloud Sync & Online APK Updates"],
     admin: ["Admin Governance & Cloud Publishing", "Live Curriculum OTA Sync & APK Release Metadata"]
   };
@@ -5091,6 +5295,7 @@ function render() {
   const container = document.getElementById("mainContent");
   if (state.currentView === "courses") container.innerHTML = renderCourses();
   else if (state.currentView === "exams") container.innerHTML = renderExams();
+  else if (state.currentView === "notices") container.innerHTML = renderNoticeBoard();
   else if (state.currentView === "learning") container.innerHTML = renderLearning();
   else if (state.currentView === "directory") container.innerHTML = renderDirectory();
   else if (state.currentView === "about") container.innerHTML = renderAboutIsceb();
@@ -6094,6 +6299,68 @@ function setupListeners() {
         saveState();
         render();
       }
+    } else if (action === "filter-notice-category") {
+      noticeCategoryFilter = actBtn.dataset.category || "ALL";
+      render();
+    } else if (action === "open-notice-composer") {
+      openNoticeComposerModal("");
+    } else if (action === "edit-notice") {
+      openNoticeComposerModal(actBtn.dataset.noticeId || "");
+    } else if (action === "toggle-pin-notice") {
+      if (!isAdminUser()) return;
+      const nid = actBtn.dataset.noticeId;
+      state.notices = normalizeNotices(
+        (state.notices || []).map((n) =>
+          n.id === nid ? { ...n, isPinned: !n.isPinned, updatedAtMs: Date.now() } : n
+        )
+      );
+      saveState();
+      updateChromeBadges();
+      render();
+      if (cloudUser && isAuthorizedCloudAdminEmail(cloudUser.email)) {
+        pushCurriculumToFirestore({
+          versionTag: state.manifest.versionTag || "v1.6.0",
+          versionCode: Number(state.manifest.versionCode || 106) + 1,
+          releaseNotes: "Updated Notice Board pin status",
+          announcement: state.manifest.announcement || "",
+          apkVersionName: state.manifest.latestApkVersionName || "1.6",
+          apkVersionCode: state.manifest.latestApkVersionCode || 7,
+          apkUrl: state.manifest.apkDownloadUrl || FIREBASE_CONFIG.apkDownloadUrl,
+          skipPendingSync: true
+        });
+      } else {
+        showToast("Notice pin status updated locally.");
+      }
+    } else if (action === "delete-notice") {
+      if (!isAdminUser()) return;
+      const nid = actBtn.dataset.noticeId;
+      const target = (state.notices || []).find((n) => n.id === nid);
+      if (!target) return;
+      if (!window.confirm(`Delete notice "${target.title}"?`)) return;
+      state.notices = (state.notices || []).filter((n) => n.id !== nid);
+      saveState();
+      updateChromeBadges();
+      render();
+      if (cloudUser && isAuthorizedCloudAdminEmail(cloudUser.email)) {
+        pushCurriculumToFirestore({
+          versionTag: state.manifest.versionTag || "v1.6.0",
+          versionCode: Number(state.manifest.versionCode || 106) + 1,
+          releaseNotes: `Deleted notice: ${target.title}`,
+          announcement: state.manifest.announcement || "",
+          apkVersionName: state.manifest.latestApkVersionName || "1.6",
+          apkVersionCode: state.manifest.latestApkVersionCode || 7,
+          apkUrl: state.manifest.apkDownloadUrl || FIREBASE_CONFIG.apkDownloadUrl,
+          skipPendingSync: true
+        });
+      } else {
+        showToast("Notice removed from Notice Board.");
+      }
+    } else if (action === "open-notice-attachment") {
+      const nid = actBtn.dataset.noticeId;
+      const target = (state.notices || []).find((n) => n.id === nid);
+      if (target?.attachment) {
+        openSyncedCloudMedia(target.attachment, { classId: "" });
+      }
     }
   });
 
@@ -6488,6 +6755,20 @@ function setupListeners() {
         showToast("Removed locally.");
         render();
       }
+    } else if (modalAct === "go-admin-from-notice") {
+      closeModal();
+      state.currentView = "admin";
+      saveState();
+      render();
+    } else if (modalAct === "remove-notice-attachment") {
+      noticeComposerPickedFile = null;
+      noticeComposerRemoveAttachment = true;
+      const preview = document.getElementById("noticePickedFilePreview");
+      if (preview) preview.textContent = "Attachment will be removed on save.";
+      const urlInput = document.getElementById("noticeRemoteUrlInput");
+      if (urlInput) urlInput.value = "";
+      const fileInput = document.getElementById("noticeFileInput");
+      if (fileInput) fileInput.value = "";
     }
   });
 
@@ -6532,6 +6813,20 @@ function setupListeners() {
       }).catch(() => {
         showToast("Could not load selected photo.", true);
       });
+    } else if (e.target.id === "noticeFileInput") {
+      const file = e.target.files?.[0] || null;
+      noticeComposerPickedFile = file;
+      noticeComposerRemoveAttachment = false;
+      const preview = document.getElementById("noticePickedFilePreview");
+      if (preview) {
+        preview.textContent = file
+          ? `Selected: ${file.name} (${formatBytes(file.size)})`
+          : "No file selected.";
+      }
+      const titleInp = document.getElementById("noticeAttTitleInput");
+      if (file && titleInp && !titleInp.value.trim()) {
+        titleInp.value = file.name;
+      }
     }
   });
 
@@ -6683,6 +6978,139 @@ function setupListeners() {
       closeModal();
       showToast("ISCEB Directory updated.");
       render();
+    } else if (e.target.id === "noticeComposerForm") {
+      if (!isAdminUser()) return;
+      const existingId = e.target.dataset.noticeId || "";
+      const title = document.getElementById("noticeTitleInput")?.value.trim() || "";
+      const category = document.getElementById("noticeCategoryInput")?.value || "GENERAL";
+      const message = document.getElementById("noticeMessageInput")?.value.trim() || "";
+      const isPinned = Boolean(document.getElementById("noticePinnedInput")?.checked);
+      const remoteUrl = document.getElementById("noticeRemoteUrlInput")?.value.trim() || "";
+      const attTitle = document.getElementById("noticeAttTitleInput")?.value.trim() || "";
+      if (!title) {
+        showToast("Please enter a notice title.", true);
+        return;
+      }
+      if (!message && !noticeComposerPickedFile && !remoteUrl) {
+        showToast("Please write a notice message or attach a file.", true);
+        return;
+      }
+      const submitBtn = document.getElementById("noticeSubmitBtn");
+      if (submitBtn) {
+        submitBtn.disabled = true;
+        submitBtn.textContent = "Publishing...";
+      }
+      (async () => {
+        try {
+          const existing = existingId ? (state.notices || []).find((n) => n.id === existingId) : null;
+          const noticeId = existing?.id || `notice-${Date.now()}`;
+          let resolvedAttachment = noticeComposerRemoveAttachment ? null : existing?.attachment || null;
+
+          if (noticeComposerPickedFile) {
+            const file = noticeComposerPickedFile;
+            const lower = file.name.toLowerCase();
+            const inferred = lower.endsWith(".pdf")
+              ? "PDF"
+              : file.type.startsWith("image/")
+                ? "IMAGE"
+                : file.type.startsWith("audio/")
+                  ? "AUDIO"
+                  : file.type.startsWith("video/")
+                    ? "VIDEO"
+                    : "DOCUMENT";
+            const mediaId = `notice-att-${Date.now()}`;
+            localAttachmentUrls.set(mediaId, URL.createObjectURL(file));
+            await saveMediaBlobToIdb(mediaId, file, { fileName: file.name, mimeType: file.type });
+
+            let cloudFileId = "";
+            let cloudChunkCount = 0;
+            const fb = await initFirebaseSdk();
+            if (fb && cloudUser && isAuthorizedCloudAdminEmail(cloudUser.email) && file.size > 0 && file.size <= MAX_CLOUD_FILE_BYTES) {
+              const rawBytes = new Uint8Array(await file.arrayBuffer());
+              const candidateId = `notice_${noticeId}_${Date.now()}`.replace(/[^a-zA-Z0-9_-]/g, "_");
+              cloudChunkCount = await uploadChunksWithRetry(fb, candidateId, rawBytes, file.name, (done, total) => {
+                if (submitBtn) submitBtn.textContent = `Uploading ${done}/${total}...`;
+              });
+              cloudFileId = candidateId;
+              await saveMediaBlobToIdb(candidateId, file, { fileName: file.name, mimeType: file.type });
+            }
+
+            resolvedAttachment = {
+              id: mediaId,
+              type: inferred,
+              fileName: file.name,
+              fileSizeBytes: file.size,
+              fileSizeFormatted: formatBytes(file.size),
+              url: "",
+              title: attTitle || file.name,
+              description: "",
+              mimeType: file.type || inferMediaMimeType({ type: inferred, fileName: file.name }),
+              cloudFileId,
+              cloudChunkCount,
+              uploadTimestamp: Date.now()
+            };
+          } else if (remoteUrl) {
+            const fallbackName = remoteUrl.split("/").pop()?.split("?")[0] || "Notice_Circular.pdf";
+            const inferred = fallbackName.toLowerCase().endsWith(".pdf") ? "PDF" : "DOCUMENT";
+            resolvedAttachment = {
+              id: `notice-link-${Date.now()}`,
+              type: inferred,
+              fileName: fallbackName,
+              fileSizeBytes: 0,
+              fileSizeFormatted: "Cloud Link",
+              url: remoteUrl,
+              title: attTitle || fallbackName,
+              description: "",
+              mimeType: inferMediaMimeType({ type: inferred, fileName: fallbackName }),
+              cloudFileId: "",
+              cloudChunkCount: 0,
+              uploadTimestamp: Date.now()
+            };
+          }
+
+          const now = Date.now();
+          const newRecord = {
+            id: noticeId,
+            title,
+            message,
+            category,
+            isPinned,
+            createdByName: existing?.createdByName || getActiveUser().fullName || "ISCEB Administration",
+            createdAtMs: existing?.createdAtMs || now,
+            updatedAtMs: now,
+            attachment: resolvedAttachment
+          };
+          const others = (state.notices || []).filter((n) => n.id !== noticeId);
+          state.notices = normalizeNotices([newRecord, ...others]);
+          noticeComposerPickedFile = null;
+          noticeComposerRemoveAttachment = false;
+          saveState();
+          closeModal();
+          updateChromeBadges();
+          render();
+
+          if (cloudUser && isAuthorizedCloudAdminEmail(cloudUser.email)) {
+            await pushCurriculumToFirestore({
+              versionTag: state.manifest.versionTag || "v1.6.0",
+              versionCode: Number(state.manifest.versionCode || 106) + 1,
+              releaseNotes: `Published notice: ${title}`,
+              announcement: state.manifest.announcement || "",
+              apkVersionName: state.manifest.latestApkVersionName || "1.6",
+              apkVersionCode: state.manifest.latestApkVersionCode || 7,
+              apkUrl: state.manifest.apkDownloadUrl || FIREBASE_CONFIG.apkDownloadUrl,
+              skipPendingSync: true
+            });
+          } else {
+            showToast("Notice published locally. Connect Admin Google Cloud Sync to broadcast to all devices.");
+          }
+        } catch (err) {
+          showToast(`Notice upload error: ${err?.message || err}`, true);
+          if (submitBtn) {
+            submitBtn.disabled = false;
+            submitBtn.textContent = existingId ? "Save Notice Changes" : "Publish Notice";
+          }
+        }
+      })();
     } else if (e.target.id === "editStudentProfileForm") {
       const cur = getActiveUser();
       if (isGuestUser() || isAdminUser()) return;
@@ -7046,6 +7474,26 @@ async function syncAllPendingLocalMediaToCloud(options = {}) {
           }
         } catch (err) {
           if (!silentNoOp) showToast(`Cloud upload error: ${err?.message || err}`, true);
+        }
+      }
+    }
+    if (!targetClassId) {
+      for (const notice of state.notices || []) {
+        const att = notice.attachment;
+        if (!att || isCloudSyncedMedia(att)) continue;
+        const blob = await findMediaBlobForAttachmentInIdb(att);
+        if (!blob || blob.size === 0 || blob.size > MAX_CLOUD_FILE_BYTES) continue;
+        try {
+          const rawBytes = new Uint8Array(await blob.arrayBuffer());
+          const candidateId = `notice_${notice.id}_sync_${Date.now()}`.replace(/[^a-zA-Z0-9_-]/g, "_");
+          const chunkCount = await uploadChunksWithRetry(fb, candidateId, rawBytes, att.fileName || "notice_file");
+          att.cloudFileId = candidateId;
+          att.cloudChunkCount = chunkCount;
+          await saveMediaBlobToIdb(candidateId, blob, { fileName: att.fileName, mimeType: blob.type });
+          saveState();
+          synced += 1;
+        } catch (err) {
+          if (!silentNoOp) showToast(`Notice attachment sync error: ${err?.message || err}`, true);
         }
       }
     }

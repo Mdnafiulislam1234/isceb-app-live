@@ -102,6 +102,7 @@ import com.example.ui.screens.MembersScreen
 import com.example.ui.screens.ModuleDetailScreen
 import com.example.ui.screens.ModulesScreen
 import com.example.ui.screens.MyLearningScreen
+import com.example.ui.screens.NoticeBoardScreen
 import com.example.ui.screens.ProfileScreen
 import com.example.ui.screens.SplashScreen
 import com.example.ui.screens.TeacherPanelScreen
@@ -205,6 +206,7 @@ fun MainAppContent(viewModel: SupplyChainViewModel) {
     val developerProfile by viewModel.developerProfile.collectAsStateWithLifecycle()
     val founderProfile by viewModel.founderProfile.collectAsStateWithLifecycle()
     val iscebMembers by viewModel.iscebMembers.collectAsStateWithLifecycle()
+    val notices by viewModel.notices.collectAsStateWithLifecycle()
     val showAddMemberDialog by viewModel.showAddMemberDialog.collectAsStateWithLifecycle()
     val editingMember by viewModel.editingMember.collectAsStateWithLifecycle()
     val adminSummaries by viewModel.adminSummaries.collectAsStateWithLifecycle()
@@ -411,6 +413,7 @@ fun MainAppContent(viewModel: SupplyChainViewModel) {
                                 moduleCount = modules.size,
                                 examCount = moduleExams.size,
                                 assignmentCount = moduleAssignments.size,
+                                noticeCount = notices.size,
                                 certificateStatusLabel = workspaceCertLabel,
                                 membersCount = iscebMembers.size,
                                 curriculumVersionTag = publishManifest.versionTag.ifBlank { "v1.6.0" },
@@ -420,6 +423,10 @@ fun MainAppContent(viewModel: SupplyChainViewModel) {
                                 onOpenExamsAndAssignments = {
                                     scope.launch { drawerState.close() }
                                     showExamsAssignmentsHub = true
+                                },
+                                onOpenNoticeBoard = {
+                                    scope.launch { drawerState.close() }
+                                    viewModel.navigateTo(Screen.NoticeBoard)
                                 },
                                 onOpenAdminGovernance = {
                                     scope.launch { drawerState.close() }
@@ -499,6 +506,7 @@ fun MainAppContent(viewModel: SupplyChainViewModel) {
                             moduleCount = modules.size,
                             examCount = moduleExams.size,
                             assignmentCount = moduleAssignments.size,
+                            noticeCount = notices.size,
                             certificateStatusLabel = workspaceCertLabel,
                             membersCount = iscebMembers.size,
                             curriculumVersionTag = publishManifest.versionTag.ifBlank { "v1.6.0" },
@@ -506,6 +514,7 @@ fun MainAppContent(viewModel: SupplyChainViewModel) {
                             syncStatusLabel = workspaceSyncLabel,
                             isCloudSynced = cloudAuthUser != null,
                             onOpenExamsAndAssignments = { showExamsAssignmentsHub = true },
+                            onOpenNoticeBoard = { viewModel.navigateTo(Screen.NoticeBoard) },
                             onOpenAdminGovernance = handleOpenAdminGovernance,
                             onCheckAppUpdateClick = { viewModel.checkForUpdates(silentOnError = false) },
                             onOpenApkPortalClick = { showPhoneInstallDialog = true }
@@ -572,10 +581,12 @@ fun MainAppContent(viewModel: SupplyChainViewModel) {
                                 isTeacher = isTeacher,
                                 examCount = moduleExams.size,
                                 assignmentCount = moduleAssignments.size,
+                                noticeCount = notices.size,
                                 certificateStatusLabel = workspaceCertLabel,
                                 showInlineWorkspaceCard = !isDesktopLayout,
                                 onNavigateTab = { tab -> viewModel.setTab(tab) },
                                 onOpenExamsAndAssignments = { showExamsAssignmentsHub = true },
+                                onOpenNoticeBoard = { viewModel.navigateTo(Screen.NoticeBoard) },
                                 onOpenAdminGovernance = handleOpenAdminGovernance
                             )
                         }
@@ -1014,6 +1025,41 @@ fun MainAppContent(viewModel: SupplyChainViewModel) {
                             startDownloadCertificatePdf(viewModel.createDemoCertificateRecord())
                         },
                         onDownloadCertificatePdf = startDownloadCertificatePdf
+                    )
+                }
+
+                is Screen.NoticeBoard -> {
+                    NoticeBoardScreen(
+                        notices = notices,
+                        canManageNotices = isAdmin || isTeacher,
+                        isCloudSyncConnected = cloudAuthUser != null,
+                        uploadProgress = uploadProgress,
+                        uploadByteStatus = uploadByteStatus,
+                        onBack = { viewModel.handleBack() },
+                        onRequestAdminLogin = { viewModel.showAdminLoginDialog.value = true },
+                        onOpenCloudSync = triggerGoogleSignIn,
+                        onSaveNotice = { existingId, title, message, category, isPinned, pickedUri, mediaType, remoteUrl, attTitle, removeExisting, onDone ->
+                            viewModel.publishOrUpdateNotice(
+                                existingId = existingId,
+                                title = title,
+                                message = message,
+                                category = category,
+                                isPinned = isPinned,
+                                pickedAttachmentUri = pickedUri,
+                                attachmentMediaType = mediaType,
+                                remoteAttachmentUrl = remoteUrl,
+                                attachmentTitle = attTitle,
+                                removeExistingAttachment = removeExisting,
+                                onComplete = onDone
+                            )
+                        },
+                        onDeleteNotice = { noticeId -> viewModel.deleteNotice(noticeId) },
+                        onTogglePinNotice = { noticeId -> viewModel.togglePinNotice(noticeId) },
+                        onOpenAttachment = { media -> viewModel.openMediaFile(media) },
+                        onDownloadAttachment = { media ->
+                            pendingDownloadMedia = media
+                            exportDocumentLauncher.launch(media.fileName)
+                        }
                     )
                 }
             }

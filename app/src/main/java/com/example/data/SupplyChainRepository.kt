@@ -30,6 +30,8 @@ import com.example.model.LessonMedia
 import com.example.model.MediaType
 import com.example.model.ModuleAssignment
 import com.example.model.ModuleExam
+import com.example.model.NoticeCategory
+import com.example.model.NoticeItem
 import com.example.model.QuizQuestion
 import com.example.model.StudentClassProgress
 import com.example.model.SubmissionStatus
@@ -134,6 +136,9 @@ class SupplyChainRepository(
 
     private val _iscebMembers = MutableStateFlow<List<IscebMember>>(emptyList())
     val iscebMembers: StateFlow<List<IscebMember>> = _iscebMembers.asStateFlow()
+
+    private val _notices = MutableStateFlow<List<NoticeItem>>(emptyList())
+    val notices: StateFlow<List<NoticeItem>> = _notices.asStateFlow()
 
     private val _modules = MutableStateFlow<List<CourseModule>>(emptyList())
     val modules: StateFlow<List<CourseModule>> = _modules.asStateFlow()
@@ -439,6 +444,20 @@ class SupplyChainRepository(
         } else {
             loadedMembers
         }
+
+        // Load Notice Board items
+        val noticesJson = prefs.getString("isceb_notices_json", null)
+        val loadedNotices = try {
+            if (!noticesJson.isNullOrBlank()) deserializeNotices(noticesJson) else emptyList()
+        } catch (_: Exception) {
+            emptyList()
+        }
+        val effectiveNotices = if (loadedNotices.isEmpty() && noticesJson == null) {
+            getInitialNotices().also { persistNotices(it) }
+        } else {
+            sortNotices(loadedNotices)
+        }
+        _notices.value = effectiveNotices
 
         // Load Real Registered LMS Accounts (purging any legacy demo profiles)
         val accountsJson = prefs.getString("lms_user_accounts_json", null)
@@ -1882,6 +1901,123 @@ class SupplyChainRepository(
     fun getSerializedMembers(): String = serializeMembers(_iscebMembers.value)
     fun getSerializedExams(): String = serializeExams(_moduleExams.value)
     fun getSerializedAssignments(): String = serializeAssignments(_moduleAssignments.value)
+    fun getSerializedNotices(): String = serializeNotices(_notices.value)
+
+    fun upsertNotice(notice: NoticeItem) {
+        val current = _notices.value.toMutableList()
+        val idx = current.indexOfFirst { it.id == notice.id }
+        val normalized = notice.copy(
+            title = notice.title.trim(),
+            message = notice.message.trim(),
+            updatedAtMs = System.currentTimeMillis()
+        )
+        if (idx >= 0) {
+            current[idx] = normalized
+        } else {
+            current.add(0, normalized)
+        }
+        val sorted = sortNotices(current)
+        _notices.value = sorted
+        persistNotices(sorted)
+    }
+
+    fun deleteNotice(noticeId: String) {
+        val updated = sortNotices(_notices.value.filterNot { it.id == noticeId })
+        _notices.value = updated
+        persistNotices(updated)
+    }
+
+    fun togglePinNotice(noticeId: String) {
+        val updated = sortNotices(
+            _notices.value.map { item ->
+                if (item.id == noticeId) item.copy(isPinned = !item.isPinned, updatedAtMs = System.currentTimeMillis()) else item
+            }
+        )
+        _notices.value = updated
+        persistNotices(updated)
+    }
+
+    private fun sortNotices(list: List<NoticeItem>): List<NoticeItem> {
+        return list.sortedWith(
+            compareByDescending<NoticeItem> { it.isPinned }
+                .thenByDescending { it.updatedAtMs }
+                .thenByDescending { it.createdAtMs }
+        )
+    }
+
+    private fun persistNotices(list: List<NoticeItem>) {
+        prefs.edit().putString("isceb_notices_json", serializeNotices(list)).apply()
+    }
+
+    private fun serializeNotices(list: List<NoticeItem>): String {
+        val arr = JSONArray()
+        list.forEach { n ->
+            val obj = JSONObject().apply {
+                put("id", n.id)
+                put("title", n.title)
+                put("message", n.message)
+                put("category", n.category.name)
+                put("isPinned", n.isPinned)
+                put("createdByName", n.createdByName)
+                put("createdAtMs", n.createdAtMs)
+                put("updatedAtMs", n.updatedAtMs)
+                n.attachment?.let { put("attachment", serializeMedia(it)) }
+            }
+            arr.put(obj)
+        }
+        return arr.toString()
+    }
+
+    private fun deserializeNotices(json: String): List<NoticeItem> {
+        if (json.isBlank()) return emptyList()
+        val arr = JSONArray(json)
+        val result = mutableListOf<NoticeItem>()
+        for (i in 0 until arr.length()) {
+            val obj = arr.optJSONObject(i) ?: continue
+            val id = obj.optString("id", "").ifBlank { "notice-$i" }
+            val title = obj.optString("title", "").trim()
+            val message = obj.optString("message", "").trim()
+            if (title.isBlank() && message.isBlank()) continue
+            val rawCat = obj.optString("category", NoticeCategory.GENERAL.name)
+            val category = try {
+                NoticeCategory.valueOf(rawCat)
+            } catch (_: Exception) {
+                NoticeCategory.GENERAL
+            }
+            val attObj = obj.optJSONObject("attachment")
+            result.add(
+                NoticeItem(
+                    id = id,
+                    title = title,
+                    message = message,
+                    category = category,
+                    isPinned = obj.optBoolean("isPinned", false),
+                    createdByName = obj.optString("createdByName", "ISCEB Administration"),
+                    createdAtMs = obj.optLong("createdAtMs", System.currentTimeMillis()),
+                    updatedAtMs = obj.optLong("updatedAtMs", System.currentTimeMillis()),
+                    attachment = attObj?.let { deserializeMedia(it) }
+                )
+            )
+        }
+        return sortNotices(result)
+    }
+
+    private fun getInitialNotices(): List<NoticeItem> {
+        val baseTime = 1765000000000L
+        return listOf(
+            NoticeItem(
+                id = "notice-isceb-welcome",
+                title = "Official ISCEB PGD in SCM Academic Notice Board",
+                message = "All enrolled students are advised to attend live classes every Friday & Saturday from 9:00 PM to 11:00 PM (Asia/Dhaka). Official circulars, exam schedules, and downloadable notices from ISCEB Administration will appear here automatically.",
+                category = NoticeCategory.SCHEDULE,
+                isPinned = true,
+                createdByName = "ISCEB Academic Administration",
+                createdAtMs = baseTime,
+                updatedAtMs = baseTime,
+                attachment = null
+            )
+        )
+    }
 
     private fun sanitizeDeveloperProfile(profile: DeveloperProfile): DeveloperProfile {
         val safeDesignation = if (profile.designation.contains("Founder", ignoreCase = true) ||
@@ -2273,6 +2409,7 @@ class SupplyChainRepository(
         val initialExams = getInitialModuleExams()
         val initialAssignments = getInitialModuleAssignments()
         val initialMembers = getInitialMembers()
+        val initialNotices = getInitialNotices()
 
         _modules.value = initialMods
         _classes.value = initialCls
@@ -2287,6 +2424,7 @@ class SupplyChainRepository(
         _developerProfile.value = DeveloperProfile()
         _founderProfile.value = FounderProfile()
         _iscebMembers.value = initialMembers
+        _notices.value = initialNotices
 
         prefs.edit().clear().apply()
         prefs.edit()
@@ -2305,6 +2443,7 @@ class SupplyChainRepository(
             .putString("founder_profile_json", serializeFounderProfile(_founderProfile.value))
             .apply()
         persistMembers(initialMembers)
+        persistNotices(initialNotices)
         loadStudentProgress(_currentUser.value.id)
     }
 
@@ -4517,6 +4656,13 @@ class SupplyChainRepository(
                         _moduleAssignments.value = remoteAssignments
                         persistAssignments(remoteAssignments)
                     }
+                } catch (_: Exception) {}
+            }
+            if (catalog.noticesJson.isNotBlank()) {
+                try {
+                    val remoteNotices = deserializeNotices(catalog.noticesJson)
+                    _notices.value = remoteNotices
+                    persistNotices(remoteNotices)
                 } catch (_: Exception) {}
             }
         } else {

@@ -125,10 +125,12 @@ fun HomeScreen(
     isTeacher: Boolean = false,
     examCount: Int = 5,
     assignmentCount: Int = 4,
+    noticeCount: Int = 1,
     certificateStatusLabel: String = "PGD",
     showInlineWorkspaceCard: Boolean = true,
     onNavigateTab: (NavTab) -> Unit = {},
     onOpenExamsAndAssignments: () -> Unit = {},
+    onOpenNoticeBoard: () -> Unit = {},
     onOpenAdminGovernance: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
@@ -242,6 +244,7 @@ fun HomeScreen(
                         totalClassesCount = classes.size,
                         examCount = examCount,
                         assignmentCount = assignmentCount,
+                        noticeCount = noticeCount,
                         certificateStatusLabel = certificateStatusLabel,
                         membersCount = membersCount,
                         isAdmin = isAdmin,
@@ -251,6 +254,7 @@ fun HomeScreen(
                         syncStatusLabel = syncLabel,
                         isCloudSynced = !cloudUserEmail.isNullOrBlank(),
                         onOpenExamsAndAssignments = onOpenExamsAndAssignments,
+                        onOpenNoticeBoard = onOpenNoticeBoard,
                         onOpenAdminGovernance = onOpenAdminGovernance,
                         onCheckAppUpdateClick = onCheckUpdatesClick,
                         onOpenApkPortalClick = onPhoneInstallClick

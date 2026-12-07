@@ -41,6 +41,8 @@ import com.example.model.LessonMedia
 import com.example.model.MediaType
 import com.example.model.ModuleAssignment
 import com.example.model.ModuleExam
+import com.example.model.NoticeCategory
+import com.example.model.NoticeItem
 import com.example.model.PendingUploadItem
 import com.example.model.StudentClassProgress
 import com.example.model.SubmissionStatus
@@ -83,6 +85,7 @@ sealed class Screen {
     data class MemberDetail(val memberId: String) : Screen()
     object TeacherPanel : Screen()
     object AdminPanel : Screen()
+    object NoticeBoard : Screen()
 }
 
 enum class NavTab {
@@ -122,6 +125,7 @@ class SupplyChainViewModel(application: Application) : AndroidViewModel(applicat
     val developerProfile: StateFlow<DeveloperProfile> = repository.developerProfile
     val founderProfile: StateFlow<FounderProfile> = repository.founderProfile
     val iscebMembers: StateFlow<List<IscebMember>> = repository.iscebMembers
+    val notices: StateFlow<List<NoticeItem>> = repository.notices
     val modules: StateFlow<List<CourseModule>> = repository.modules
     val classes: StateFlow<List<CourseClass>> = repository.classes
     val progress: StateFlow<UserProgress> = repository.progress
@@ -2519,6 +2523,211 @@ class SupplyChainViewModel(application: Application) : AndroidViewModel(applicat
                 repository.attachFilesToClass(cls.id, upgraded)
             }
         }
+        for (notice in notices.value) {
+            val att = notice.attachment ?: continue
+            val rawUrl = att.url.trim()
+            val isHttp = rawUrl.startsWith("http://", ignoreCase = true) || rawUrl.startsWith("https://", ignoreCase = true)
+            if (!isHttp && (att.cloudFileId.isBlank() || att.cloudChunkCount <= 0)) {
+                val localFile = MediaFileManager.findExistingLocalFile(getApplication(), att)
+                if (localFile != null && localFile.exists() && localFile.length() in 1L..CloudSyncRepository.MAX_CLOUD_FILE_BYTES) {
+                    val candidateId = "notice_${notice.id}_sync_${System.currentTimeMillis()}".replace(Regex("[^a-zA-Z0-9_-]"), "_")
+                    val uploadRes = cloudRepo.uploadLessonFileChunks(candidateId, localFile.readBytes())
+                    if (uploadRes.isSuccess) {
+                        val chunks = uploadRes.getOrDefault(0)
+                        if (chunks > 0) {
+                            repository.upsertNotice(
+                                notice.copy(
+                                    attachment = att.copy(cloudFileId = candidateId, cloudChunkCount = chunks)
+                                )
+                            )
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    fun publishOrUpdateNotice(
+        existingId: String? = null,
+        title: String,
+        message: String,
+        category: NoticeCategory = NoticeCategory.GENERAL,
+        isPinned: Boolean = false,
+        pickedAttachmentUri: Uri? = null,
+        attachmentMediaType: MediaType? = null,
+        remoteAttachmentUrl: String? = null,
+        attachmentTitle: String? = null,
+        removeExistingAttachment: Boolean = false,
+        onComplete: ((Boolean) -> Unit)? = null
+    ) {
+        if (!isAdminLoggedIn.value && !isTeacher.value) {
+            showNotification("Admin login required to publish or edit notices.", isError = true)
+            onComplete?.invoke(false)
+            return
+        }
+        val cleanTitle = title.trim()
+        val cleanMessage = message.trim()
+        if (cleanTitle.isBlank()) {
+            showNotification("Please enter a notice headline / title.", isError = true)
+            onComplete?.invoke(false)
+            return
+        }
+        if (cleanMessage.isBlank() && pickedAttachmentUri == null && remoteAttachmentUrl.isNullOrBlank()) {
+            showNotification("Please write a notice message or attach a file.", isError = true)
+            onComplete?.invoke(false)
+            return
+        }
+
+        val existing = existingId?.let { id -> notices.value.find { it.id == id } }
+        val noticeId = existing?.id ?: "notice-${System.currentTimeMillis()}"
+        _uploadProgress.value = if (pickedAttachmentUri != null) 0.1f else null
+        _uploadError.value = null
+        _uploadByteStatus.value = if (pickedAttachmentUri != null) "Preparing notice attachment..." else null
+
+        viewModelScope.launch(Dispatchers.IO) {
+            try {
+                val resolvedAttachment: LessonMedia? = when {
+                    pickedAttachmentUri != null -> {
+                        val inferredType = attachmentMediaType ?: run {
+                            val meta = MediaFileManager.getFileMetaFromUri(getApplication(), pickedAttachmentUri)
+                            MediaFileManager.inferMediaType(meta.mimeType, meta.fileName)
+                        }
+                        val savedFile = MediaFileManager.copyUriToInternalStorage(
+                            context = getApplication(),
+                            uri = pickedAttachmentUri,
+                            classId = "notice_$noticeId",
+                            mediaType = inferredType,
+                            customFileName = attachmentTitle?.takeIf { it.isNotBlank() }
+                        ) { progress, copied, total ->
+                            _uploadProgress.value = progress * 0.7f
+                            _uploadByteStatus.value = "${MediaFileManager.formatFileSize(copied)} / ${MediaFileManager.formatFileSize(total)}"
+                        }
+                        var cloudFileId = ""
+                        var cloudChunkCount = 0
+                        val cloudRepo = cloudSyncRepository
+                        if (cloudRepo != null && cloudAuthUser.value != null && savedFile.length() <= CloudSyncRepository.MAX_CLOUD_FILE_BYTES) {
+                            _uploadByteStatus.value = "Syncing attachment to Cloud..."
+                            _uploadProgress.value = 0.85f
+                            val candidateFileId = "notice_${noticeId}_${System.currentTimeMillis()}".replace(Regex("[^a-zA-Z0-9_-]"), "_")
+                            val uploadRes = cloudRepo.uploadLessonFileChunks(candidateFileId, savedFile.readBytes())
+                            if (uploadRes.isSuccess) {
+                                cloudFileId = candidateFileId
+                                cloudChunkCount = uploadRes.getOrDefault(0)
+                            }
+                        }
+                        LessonMedia(
+                            type = inferredType,
+                            fileName = savedFile.name,
+                            fileSizeFormatted = MediaFileManager.formatFileSize(savedFile.length()),
+                            fileSizeBytes = savedFile.length(),
+                            url = savedFile.absolutePath,
+                            uploadTimestamp = System.currentTimeMillis(),
+                            title = attachmentTitle?.takeIf { it.isNotBlank() } ?: savedFile.name,
+                            mimeType = MediaFileManager.inferMimeType(
+                                LessonMedia(
+                                    type = inferredType,
+                                    fileName = savedFile.name,
+                                    fileSizeFormatted = "",
+                                    fileSizeBytes = 0L
+                                )
+                            ),
+                            cloudFileId = cloudFileId,
+                            cloudChunkCount = cloudChunkCount
+                        )
+                    }
+                    !remoteAttachmentUrl.isNullOrBlank() -> {
+                        val trimmedUrl = remoteAttachmentUrl.trim()
+                        val safeName = attachmentTitle?.takeIf { it.isNotBlank() }
+                            ?: trimmedUrl.substringAfterLast('/').substringBefore('?').ifBlank { "Notice_Attachment.pdf" }
+                        val inferredType = attachmentMediaType ?: MediaFileManager.inferMediaType(null, safeName)
+                        LessonMedia(
+                            type = inferredType,
+                            fileName = safeName,
+                            fileSizeFormatted = "Cloud Link",
+                            fileSizeBytes = 0L,
+                            url = trimmedUrl,
+                            uploadTimestamp = System.currentTimeMillis(),
+                            title = attachmentTitle?.takeIf { it.isNotBlank() } ?: safeName,
+                            mimeType = MediaFileManager.inferMimeType(
+                                LessonMedia(
+                                    type = inferredType,
+                                    fileName = safeName,
+                                    fileSizeFormatted = "",
+                                    fileSizeBytes = 0L
+                                )
+                            )
+                        )
+                    }
+                    removeExistingAttachment -> null
+                    else -> existing?.attachment
+                }
+
+                val now = System.currentTimeMillis()
+                val actorName = currentUser.value.fullName.ifBlank { "ISCEB Administration" }
+                val notice = NoticeItem(
+                    id = noticeId,
+                    title = cleanTitle,
+                    message = cleanMessage,
+                    category = category,
+                    isPinned = isPinned,
+                    createdByName = existing?.createdByName ?: actorName,
+                    createdAtMs = existing?.createdAtMs ?: now,
+                    updatedAtMs = now,
+                    attachment = resolvedAttachment
+                )
+                repository.upsertNotice(notice)
+                val publishRes = if (isAdminLoggedIn.value && cloudAuthUser.value != null) {
+                    autoPublishCatalogNow("Published notice: $cleanTitle")
+                } else {
+                    Result.success(Unit)
+                }
+
+                _uploadProgress.value = null
+                _uploadByteStatus.value = null
+                if (publishRes.isFailure) {
+                    showNotification(
+                        "Notice saved locally, but Cloud Sync failed: ${publishRes.exceptionOrNull()?.localizedMessage ?: "Admin Gmail required"}",
+                        isError = true
+                    )
+                } else if (isAdminLoggedIn.value && cloudAuthUser.value == null) {
+                    showNotification("Notice saved locally. Connect Admin Google Cloud Sync to push live to all students.")
+                } else {
+                    showNotification("Notice published to ISCEB Notice Board.")
+                }
+                withContext(Dispatchers.Main) {
+                    onComplete?.invoke(true)
+                }
+            } catch (e: Exception) {
+                _uploadProgress.value = null
+                _uploadByteStatus.value = null
+                _uploadError.value = e.message ?: "Failed to save notice"
+                showNotification("Notice upload failed: ${e.message ?: "Storage error"}", isError = true)
+                withContext(Dispatchers.Main) {
+                    onComplete?.invoke(false)
+                }
+            }
+        }
+    }
+
+    fun deleteNotice(noticeId: String) {
+        if (!isAdminLoggedIn.value && !isTeacher.value) {
+            showNotification("Admin login required to delete notices.", isError = true)
+            return
+        }
+        val title = notices.value.find { it.id == noticeId }?.title ?: "Notice"
+        repository.deleteNotice(noticeId)
+        autoPublishCatalogIfCloudAdmin("Deleted notice: $title")
+        showNotification("Removed notice from Notice Board.")
+    }
+
+    fun togglePinNotice(noticeId: String) {
+        if (!isAdminLoggedIn.value && !isTeacher.value) {
+            showNotification("Admin login required to pin or unpin notices.", isError = true)
+            return
+        }
+        repository.togglePinNotice(noticeId)
+        autoPublishCatalogIfCloudAdmin("Updated pinned notice status")
+        showNotification("Notice pin status updated.")
     }
 
     private suspend fun autoPublishCatalogNow(changeSummary: String): Result<Unit> {
@@ -2545,7 +2754,8 @@ class SupplyChainViewModel(application: Application) : AndroidViewModel(applicat
             developerProfileJson = repository.getSerializedDeveloperProfile(),
             membersJson = repository.getSerializedMembers(),
             examsJson = repository.getSerializedExams(),
-            assignmentsJson = repository.getSerializedAssignments()
+            assignmentsJson = repository.getSerializedAssignments(),
+            noticesJson = repository.getSerializedNotices()
         )
     }
 
@@ -2745,7 +2955,8 @@ class SupplyChainViewModel(application: Application) : AndroidViewModel(applicat
                     developerProfileJson = repository.getSerializedDeveloperProfile(),
                     membersJson = repository.getSerializedMembers(),
                     examsJson = repository.getSerializedExams(),
-                    assignmentsJson = repository.getSerializedAssignments()
+                    assignmentsJson = repository.getSerializedAssignments(),
+                    noticesJson = repository.getSerializedNotices()
                 )
                 if (res.isSuccess) {
                     _cloudSyncError.value = null

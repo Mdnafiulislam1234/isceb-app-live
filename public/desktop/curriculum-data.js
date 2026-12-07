@@ -538,6 +538,75 @@ export const INITIAL_ASSIGNMENTS = [
   { id: "asg-12-final-project", moduleId: "mod-12", title: "Final Project: End-to-End SCM Transformation Capstone Study", maxMarks: 50, isFinalProject: true, topicDescription: "Submit an executive capstone project covering supply chain diagnosis, EOQ/S&OP quantitative analysis, and implementation ROI." }
 ];
 
+export const DEFAULT_NOTICES = [
+  {
+    id: "notice-isceb-welcome",
+    title: "Official ISCEB PGD in SCM Academic Notice Board",
+    message: "All enrolled students are advised to attend live classes every Friday & Saturday from 9:00 PM to 11:00 PM (Asia/Dhaka). Official circulars, exam schedules, and downloadable notices from ISCEB Administration will appear here automatically.",
+    category: "SCHEDULE",
+    isPinned: true,
+    createdByName: "ISCEB Academic Administration",
+    createdAtMs: 1765000000000,
+    updatedAtMs: 1765000000000,
+    attachment: null
+  }
+];
+
+const VALID_NOTICE_CATEGORIES = new Set(["GENERAL", "SCHEDULE", "EXAM", "URGENT"]);
+
+export function normalizeNotices(raw) {
+  if (!Array.isArray(raw)) {
+    return structuredClone(DEFAULT_NOTICES);
+  }
+  const normalized = raw
+    .filter((item) => item && typeof item === "object")
+    .map((item, idx) => {
+      const title = String(item.title || "").trim();
+      const message = String(item.message || "").trim();
+      if (!title && !message) return null;
+      const rawCat = String(item.category || "GENERAL").toUpperCase();
+      const category = VALID_NOTICE_CATEGORIES.has(rawCat) ? rawCat : "GENERAL";
+      const createdAtMs = Number(item.createdAtMs || Date.now());
+      const updatedAtMs = Number(item.updatedAtMs || createdAtMs);
+      let attachment = null;
+      if (item.attachment && typeof item.attachment === "object") {
+        attachment = {
+          id: String(item.attachment.id || `notice-att-${idx}`),
+          type: String(item.attachment.type || "DOCUMENT"),
+          fileName: String(item.attachment.fileName || "Notice_File.pdf"),
+          fileSizeFormatted: String(item.attachment.fileSizeFormatted || "Cloud File"),
+          fileSizeBytes: Number(item.attachment.fileSizeBytes || 0),
+          url: String(item.attachment.url || ""),
+          title: String(item.attachment.title || item.attachment.fileName || "Notice Attachment"),
+          description: String(item.attachment.description || ""),
+          mimeType: String(item.attachment.mimeType || ""),
+          cloudFileId: String(item.attachment.cloudFileId || ""),
+          cloudChunkCount: Number(item.attachment.cloudChunkCount || 0),
+          uploadTimestamp: Number(item.attachment.uploadTimestamp || updatedAtMs)
+        };
+      }
+      return {
+        id: String(item.id || `notice-${idx}-${updatedAtMs}`),
+        title,
+        message,
+        category,
+        isPinned: Boolean(item.isPinned),
+        createdByName: String(item.createdByName || "ISCEB Administration"),
+        createdAtMs,
+        updatedAtMs,
+        attachment
+      };
+    })
+    .filter(Boolean);
+
+  normalized.sort((a, b) => {
+    if (Boolean(b.isPinned) !== Boolean(a.isPinned)) return b.isPinned ? 1 : -1;
+    if (b.updatedAtMs !== a.updatedAtMs) return b.updatedAtMs - a.updatedAtMs;
+    return b.createdAtMs - a.createdAtMs;
+  });
+  return normalized;
+}
+
 /**
  * Validates and constructs strict Firestore payloads that comply with firestore.rules
  * so PC/Desktop Admin updates sync 1:1 with Android ISCEB phones.
@@ -668,9 +737,15 @@ export function buildFirestoreCatalogPayload({
   developerProfile,
   members,
   aboutIsceb,
+  notices,
   isCreate = false,
   serverTimestampToken = null
 }) {
+  const safeNotices = normalizeNotices(notices).map((n) => {
+    if (!n.attachment) return n;
+    const syncedAtt = isCloudSyncedMedia(n.attachment) ? sanitizeMediaForFirestore(n.attachment) : null;
+    return { ...n, attachment: syncedAtt };
+  });
   const safeSettings = {
     ...(settings || {}),
     institutionName: "ISCEB",
@@ -680,7 +755,8 @@ export function buildFirestoreCatalogPayload({
     membersJson: JSON.stringify(members || DEFAULT_MEMBERS),
     aboutIscebJson: JSON.stringify(normalizeAboutIsceb(aboutIsceb)),
     examsJson: JSON.stringify(Array.isArray(exams) && exams.length ? exams : INITIAL_EXAMS),
-    assignmentsJson: JSON.stringify(Array.isArray(assignments) && assignments.length ? assignments : INITIAL_ASSIGNMENTS)
+    assignmentsJson: JSON.stringify(Array.isArray(assignments) && assignments.length ? assignments : INITIAL_ASSIGNMENTS),
+    noticesJson: JSON.stringify(safeNotices)
   };
   const payload = {
     versionCode: Number(versionCode),

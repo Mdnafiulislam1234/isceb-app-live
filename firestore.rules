@@ -243,6 +243,32 @@ service cloud.firestore {
              data.createdAt is timestamp && data.createdAt <= request.time;
     }
 
+    function isValidDiscussionThread(data) {
+      return data.id is string && data.id.size() >= 1 && data.id.size() <= 128 &&
+             data.title is string && data.title.size() >= 1 && data.title.size() <= 300 &&
+             data.question is string && data.question.size() >= 1 && data.question.size() <= 5000 &&
+             data.moduleTag is string && data.moduleTag.size() <= 120 &&
+             data.authorUid is string && data.authorUid.size() >= 1 && data.authorUid.size() <= 128 &&
+             data.authorName is string && data.authorName.size() >= 1 && data.authorName.size() <= 160 &&
+             data.authorRole is string && data.authorRole in ['STUDENT', 'TEACHER', 'ADMIN'] &&
+             data.isResolved is bool &&
+             data.timestampMs is int && data.timestampMs >= 0 &&
+             data.createdAt is timestamp && data.createdAt <= request.time &&
+             data.updatedAt is timestamp && data.updatedAt <= request.time;
+    }
+
+    function isValidDiscussionReply(data) {
+      return data.id is string && data.id.size() >= 1 && data.id.size() <= 128 &&
+             data.threadId is string && data.threadId.size() >= 1 && data.threadId.size() <= 128 &&
+             data.body is string && data.body.size() >= 1 && data.body.size() <= 4000 &&
+             data.authorUid is string && data.authorUid.size() >= 1 && data.authorUid.size() <= 128 &&
+             data.authorName is string && data.authorName.size() >= 1 && data.authorName.size() <= 160 &&
+             data.authorRole is string && data.authorRole in ['STUDENT', 'TEACHER', 'ADMIN'] &&
+             data.timestampMs is int && data.timestampMs >= 0 &&
+             data.createdAt is timestamp && data.createdAt <= request.time &&
+             data.updatedAt is timestamp && data.updatedAt <= request.time;
+    }
+
     // 4. Collection Rules
 
     // User Accounts (Strict Owner / Teacher-Read / Admin RBAC - Zero Self-Escalation)
@@ -628,6 +654,112 @@ service cloud.firestore {
                        ]);
 
       allow delete: if isAdmin() && isValidId(chunkId);
+    }
+
+    // Open Student/Teacher/Admin Discussion Box Threads & Replies
+    match /discussions/{threadId} {
+      allow get, list: if isSignedIn();
+
+      allow create: if isSignedIn() &&
+                       isValidId(threadId) &&
+                       incoming().id == threadId &&
+                       incoming().authorUid == request.auth.uid &&
+                       incoming().keys().hasAll([
+                         'id', 'title', 'question', 'moduleTag', 'authorUid',
+                         'authorName', 'authorRole', 'isResolved', 'timestampMs',
+                         'createdAt', 'updatedAt'
+                       ]) &&
+                       incoming().keys().hasOnly([
+                         'id', 'title', 'question', 'moduleTag', 'authorUid',
+                         'authorName', 'authorRole', 'isResolved', 'timestampMs',
+                         'createdAt', 'updatedAt'
+                       ]) &&
+                       (
+                         incoming().authorRole == 'STUDENT' ||
+                         (incoming().authorRole == 'TEACHER' && (isActiveTeacher() || isAdmin())) ||
+                         (incoming().authorRole == 'ADMIN' && isAdmin())
+                       ) &&
+                       isValidDiscussionThread(incoming());
+
+      allow update: if isSignedIn() &&
+                       isValidId(threadId) &&
+                       isValidDiscussionThread(incoming()) &&
+                       incoming().id == existing().id &&
+                       incoming().authorUid == existing().authorUid &&
+                       incoming().authorName == existing().authorName &&
+                       incoming().authorRole == existing().authorRole &&
+                       incoming().timestampMs == existing().timestampMs &&
+                       incoming().createdAt == existing().createdAt &&
+                       (
+                         existing().authorUid == request.auth.uid ||
+                         isAdmin() ||
+                         isActiveTeacher()
+                       ) &&
+                       incoming().diff(existing()).affectedKeys().hasOnly([
+                         'title', 'question', 'moduleTag', 'isResolved', 'updatedAt'
+                       ]);
+
+      allow delete: if isSignedIn() && isValidId(threadId) && (
+        existing().authorUid == request.auth.uid ||
+        isAdmin() ||
+        isActiveTeacher()
+      );
+
+      match /replies/{replyId} {
+        allow get, list: if isSignedIn();
+
+        allow create: if isSignedIn() &&
+                         isValidId(threadId) &&
+                         isValidId(replyId) &&
+                         incoming().id == replyId &&
+                         incoming().threadId == threadId &&
+                         incoming().authorUid == request.auth.uid &&
+                         incoming().keys().hasAll([
+                           'id', 'threadId', 'body', 'authorUid', 'authorName',
+                           'authorRole', 'timestampMs', 'createdAt', 'updatedAt'
+                         ]) &&
+                         incoming().keys().hasOnly([
+                           'id', 'threadId', 'body', 'authorUid', 'authorName',
+                           'authorRole', 'timestampMs', 'createdAt', 'updatedAt'
+                         ]) &&
+                         (
+                           incoming().authorRole == 'STUDENT' ||
+                           (incoming().authorRole == 'TEACHER' && (isActiveTeacher() || isAdmin())) ||
+                           (incoming().authorRole == 'ADMIN' && isAdmin())
+                         ) &&
+                         isValidDiscussionReply(incoming());
+
+        allow update: if isSignedIn() &&
+                         isValidId(threadId) &&
+                         isValidId(replyId) &&
+                         isValidDiscussionReply(incoming()) &&
+                         incoming().id == existing().id &&
+                         incoming().threadId == existing().threadId &&
+                         incoming().authorUid == existing().authorUid &&
+                         incoming().authorName == existing().authorName &&
+                         incoming().authorRole == existing().authorRole &&
+                         incoming().timestampMs == existing().timestampMs &&
+                         incoming().createdAt == existing().createdAt &&
+                         (
+                           existing().authorUid == request.auth.uid ||
+                           isAdmin() ||
+                           isActiveTeacher()
+                         ) &&
+                         incoming().diff(existing()).affectedKeys().hasOnly([
+                           'body', 'updatedAt'
+                         ]);
+
+        allow delete: if isSignedIn() && isValidId(threadId) && isValidId(replyId) && (
+          existing().authorUid == request.auth.uid ||
+          isAdmin() ||
+          isActiveTeacher()
+        );
+      }
+    }
+
+    // CollectionGroup read support for Discussion Replies
+    match /{path=**}/replies/{replyId} {
+      allow get, list: if isSignedIn();
     }
 
     // Admin Registry (Read-only to self; no client self-promotion)

@@ -3,6 +3,7 @@ import {
   DEFAULT_ABOUT_ISCEB,
   DEFAULT_ABOUT_ISCEB_VERSION,
   DEFAULT_DEVELOPER,
+  DEFAULT_DISCUSSIONS,
   DEFAULT_FOUNDER,
   DEFAULT_MEMBERS,
   DEFAULT_MEMBERS_ROSTER_VERSION,
@@ -14,6 +15,8 @@ import {
   INITIAL_MODULES,
   MAX_CLOUD_FILE_BYTES,
   buildFirestoreCatalogPayload,
+  buildFirestoreDiscussionReplyPayload,
+  buildFirestoreDiscussionThreadPayload,
   buildFirestoreExamAttemptPayload,
   buildFirestoreManifestPayload,
   buildFirestoreStudentProgressPayload,
@@ -21,6 +24,7 @@ import {
   evaluateCertificateEligibility,
   isCloudSyncedMedia,
   normalizeAboutIsceb,
+  normalizeDiscussions,
   normalizeNotices,
   parseMcqQuestionsFromText,
   splitBytesIntoLessonFileChunks
@@ -203,6 +207,7 @@ function loadState() {
         ),
         aboutIsceb: normalizeAboutIsceb(parsed.aboutIsceb),
         notices: parsed.notices !== undefined ? normalizeNotices(parsed.notices) : structuredClone(DEFAULT_NOTICES),
+        discussions: parsed.discussions !== undefined ? normalizeDiscussions(parsed.discussions) : structuredClone(DEFAULT_DISCUSSIONS),
         progressByUser: parsed.progressByUser || {},
         examAttemptsByUser: parsed.examAttemptsByUser || {},
         assignmentSubmissionsByUser: parsed.assignmentSubmissionsByUser || {},
@@ -254,6 +259,7 @@ function loadState() {
     developerProfile: structuredClone(DEFAULT_DEVELOPER),
     aboutIsceb: structuredClone(DEFAULT_ABOUT_ISCEB),
     notices: structuredClone(DEFAULT_NOTICES),
+    discussions: structuredClone(DEFAULT_DISCUSSIONS),
     progressByUser: {},
     examAttemptsByUser: {},
     assignmentSubmissionsByUser: {},
@@ -307,6 +313,10 @@ let pendingMemberPhotoCleared = false;
 let noticeCategoryFilter = "ALL";
 let noticeComposerPickedFile = null;
 let noticeComposerRemoveAttachment = false;
+let discussionStatusFilter = "ALL";
+let discussionSearchQuery = "";
+let cloudDiscussionThreadsCache = [];
+let cloudDiscussionRepliesCache = [];
 const localAttachmentUrls = new Map();
 const localAttachmentBlobs = new Map();
 const cachedMediaIdbKeys = new Set();
@@ -1619,11 +1629,141 @@ function stopLiveCloudListeners() {
   }
 }
 
+function mergeCloudDiscussionsIntoState(remoteThreads, remoteReplies) {
+  const threads = Array.isArray(remoteThreads) ? remoteThreads : [];
+  const replies = Array.isArray(remoteReplies) ? remoteReplies : [];
+  const repliesByThread = new Map();
+  replies.forEach((r) => {
+    if (!r?.threadId) return;
+    const list = repliesByThread.get(r.threadId) || [];
+    list.push(r);
+    repliesByThread.set(r.threadId, list);
+  });
+
+  const localById = new Map((state.discussions || []).map((t) => [t.id, t]));
+  const merged = [];
+  const seenIds = new Set();
+
+  // Preserve welcome thread & unsynced local threads
+  localById.forEach((local) => {
+    if (local.id.startsWith("thread-isceb-welcome") || !threads.some((t) => t.id === local.id)) {
+      const cloudForThread = repliesByThread.get(local.id) || [];
+      const cloudIds = new Set(cloudForThread.map((r) => r.id));
+      const combinedReplies = [
+        ...cloudForThread,
+        ...(local.replies || []).filter((r) => !cloudIds.has(r.id))
+      ];
+      merged.push({ ...local, replies: combinedReplies });
+      seenIds.add(local.id);
+    }
+  });
+
+  threads.forEach((remote) => {
+    const localReplies = localById.get(remote.id)?.replies || [];
+    const cloudForThread = repliesByThread.get(remote.id) || [];
+    const cloudIds = new Set(cloudForThread.map((r) => r.id));
+    const combinedReplies = cloudForThread.length
+      ? [...cloudForThread, ...localReplies.filter((r) => !cloudIds.has(r.id))]
+      : localReplies;
+    merged.push({ ...remote, replies: combinedReplies });
+    seenIds.add(remote.id);
+  });
+
+  state.discussions = normalizeDiscussions(merged);
+}
+
+async function syncDiscussionThreadToFirestore(thread) {
+  const fb = await initFirebaseSdk();
+  if (!fb || !cloudUser) return false;
+  try {
+    const { doc, setDoc, serverTimestamp } = fb.fsMod;
+    const payload = buildFirestoreDiscussionThreadPayload({
+      id: thread.id,
+      title: thread.title,
+      question: thread.question,
+      moduleTag: thread.moduleTag,
+      authorUid: cloudUser.uid,
+      authorName: thread.authorName,
+      authorRole: thread.authorRole,
+      isResolved: thread.isResolved,
+      timestampMs: thread.timestampMs,
+      serverTimestampToken: serverTimestamp()
+    });
+    await setDoc(doc(fb.db, "discussions", thread.id), payload);
+    return true;
+  } catch (err) {
+    console.warn("Discussion thread sync skipped:", err?.message || err);
+    return false;
+  }
+}
+
+async function syncDiscussionReplyToFirestore(reply) {
+  const fb = await initFirebaseSdk();
+  if (!fb || !cloudUser) return false;
+  try {
+    const { doc, setDoc, serverTimestamp } = fb.fsMod;
+    const payload = buildFirestoreDiscussionReplyPayload({
+      id: reply.id,
+      threadId: reply.threadId,
+      body: reply.body,
+      authorUid: cloudUser.uid,
+      authorName: reply.authorName,
+      authorRole: reply.authorRole,
+      timestampMs: reply.timestampMs,
+      serverTimestampToken: serverTimestamp()
+    });
+    await setDoc(doc(fb.db, "discussions", reply.threadId, "replies", reply.id), payload);
+    return true;
+  } catch (err) {
+    console.warn("Discussion reply sync skipped:", err?.message || err);
+    return false;
+  }
+}
+
+async function toggleDiscussionResolvedInFirestore(threadId, isResolved) {
+  const fb = await initFirebaseSdk();
+  if (!fb || !cloudUser) return false;
+  try {
+    const { doc, updateDoc, serverTimestamp } = fb.fsMod;
+    await updateDoc(doc(fb.db, "discussions", threadId), {
+      isResolved: Boolean(isResolved),
+      updatedAt: serverTimestamp()
+    });
+    return true;
+  } catch (_) {
+    return false;
+  }
+}
+
+async function deleteDiscussionThreadInFirestore(threadId) {
+  const fb = await initFirebaseSdk();
+  if (!fb || !cloudUser) return false;
+  try {
+    const { doc, deleteDoc } = fb.fsMod;
+    await deleteDoc(doc(fb.db, "discussions", threadId));
+    return true;
+  } catch (_) {
+    return false;
+  }
+}
+
+async function deleteDiscussionReplyInFirestore(threadId, replyId) {
+  const fb = await initFirebaseSdk();
+  if (!fb || !cloudUser) return false;
+  try {
+    const { doc, deleteDoc } = fb.fsMod;
+    await deleteDoc(doc(fb.db, "discussions", threadId, "replies", replyId));
+    return true;
+  } catch (_) {
+    return false;
+  }
+}
+
 function startLiveCloudListeners(fb) {
   stopLiveCloudListeners();
   if (!fb || !fb.fsMod?.onSnapshot || !cloudUser) return;
   try {
-    const { doc, onSnapshot } = fb.fsMod;
+    const { doc, collection, collectionGroup, onSnapshot } = fb.fsMod;
     const unsubManifest = onSnapshot(
       doc(fb.db, "curriculum_manifests", "live"),
       (snap) => {
@@ -1648,7 +1788,29 @@ function startLiveCloudListeners(fb) {
       },
       () => {}
     );
-    liveCloudUnsubscribers.push(unsubManifest, unsubCatalog);
+    const unsubDiscussions = onSnapshot(
+      collection(fb.db, "discussions"),
+      (qs) => {
+        cloudDiscussionThreadsCache = qs.docs.map((d) => ({ ...d.data(), id: d.id }));
+        mergeCloudDiscussionsIntoState(cloudDiscussionThreadsCache, cloudDiscussionRepliesCache);
+        saveState();
+        updateChromeBadges();
+        if (state.currentView === "discussions") render();
+      },
+      () => {}
+    );
+    const unsubReplies = onSnapshot(
+      collectionGroup(fb.db, "replies"),
+      (qs) => {
+        cloudDiscussionRepliesCache = qs.docs.map((d) => ({ ...d.data(), id: d.id }));
+        mergeCloudDiscussionsIntoState(cloudDiscussionThreadsCache, cloudDiscussionRepliesCache);
+        saveState();
+        updateChromeBadges();
+        if (state.currentView === "discussions") render();
+      },
+      () => {}
+    );
+    liveCloudUnsubscribers.push(unsubManifest, unsubCatalog, unsubDiscussions, unsubReplies);
   } catch (_) {}
 }
 
@@ -2139,7 +2301,7 @@ async function syncFromCloudFirestore(silent = false) {
   try {
     await rehydrateVerifiedAdminSession();
     await warmMediaIdbKeysCache();
-    const { doc, getDoc } = fb.fsMod;
+    const { doc, getDoc, collection, collectionGroup, getDocs } = fb.fsMod;
     const manifestSnap = await getDoc(doc(fb.db, "curriculum_manifests", "live"));
     const catalogSnap = await getDoc(doc(fb.db, "curriculum_catalogs", "live"));
 
@@ -2152,6 +2314,15 @@ async function syncFromCloudFirestore(silent = false) {
     if (catalogSnap.exists()) {
       applyRemoteCatalogData(catalogSnap.data());
     }
+    try {
+      const [discSnap, replySnap] = await Promise.all([
+        getDocs(collection(fb.db, "discussions")),
+        getDocs(collectionGroup(fb.db, "replies"))
+      ]);
+      cloudDiscussionThreadsCache = discSnap.docs.map((d) => ({ ...d.data(), id: d.id }));
+      cloudDiscussionRepliesCache = replySnap.docs.map((d) => ({ ...d.data(), id: d.id }));
+      mergeCloudDiscussionsIntoState(cloudDiscussionThreadsCache, cloudDiscussionRepliesCache);
+    } catch (_) {}
     saveState();
     if (isAdminUser() || isAuthorizedCloudAdminEmail(cloudUser.email)) {
       await fetchCloudRegisteredUsers(false);
@@ -2261,6 +2432,10 @@ function updateChromeBadges() {
   const navNoticesCount = document.getElementById("navNoticesCount");
   if (navNoticesCount) {
     navNoticesCount.textContent = String((state.notices || []).length);
+  }
+  const navDiscussionCount = document.getElementById("navDiscussionCount");
+  if (navDiscussionCount) {
+    navDiscussionCount.textContent = String((state.discussions || []).length);
   }
   document.getElementById("navAdminRoleBadge").textContent = user.role === "ADMIN" ? "Admin" : "Student";
   const navProfileBadge = document.getElementById("navProfileBadge");
@@ -4339,6 +4514,217 @@ function openNoticeComposerModal(editNoticeId = "") {
   );
 }
 
+function getDiscussionRoleBadgeHtml(role) {
+  const upper = String(role || "STUDENT").toUpperCase();
+  if (upper === "ADMIN") {
+    return `<span class="badge badge-gold">ADMIN</span>`;
+  }
+  if (upper === "TEACHER") {
+    return `<span class="badge" style="background: #DBEAFE; color: #1D4ED8;">TEACHER</span>`;
+  }
+  return `<span class="badge" style="background: #E2E8F0; color: var(--navy);">STUDENT</span>`;
+}
+
+function renderDiscussionBox() {
+  const user = getActiveUser();
+  const isGuest = isGuestUser() && !cloudUser && !isAdminUser();
+  const effectiveUid = cloudUser?.uid || user.id;
+  const allThreads = normalizeDiscussions(state.discussions);
+  const q = String(discussionSearchQuery || "").trim().toLowerCase();
+
+  const filtered = allThreads.filter((thread) => {
+    const matchesStatus =
+      discussionStatusFilter === "ALL" ||
+      (discussionStatusFilter === "OPEN" && !thread.isResolved) ||
+      (discussionStatusFilter === "ANSWERED" && (thread.isResolved || (thread.replies || []).length > 0));
+    const matchesQuery =
+      !q ||
+      thread.title.toLowerCase().includes(q) ||
+      thread.question.toLowerCase().includes(q) ||
+      thread.moduleTag.toLowerCase().includes(q) ||
+      thread.authorName.toLowerCase().includes(q) ||
+      (thread.replies || []).some(
+        (r) => r.body.toLowerCase().includes(q) || r.authorName.toLowerCase().includes(q)
+      );
+    return matchesStatus && matchesQuery;
+  });
+
+  const filtersHtml = [
+    { key: "ALL", label: "All Topics" },
+    { key: "OPEN", label: "Needs Answer" },
+    { key: "ANSWERED", label: "Answered" }
+  ]
+    .map(
+      (f) => `<button type="button" class="btn btn-sm ${discussionStatusFilter === f.key ? "btn-primary" : "btn-outline"}" data-action="filter-discussion-status" data-status="${f.key}">${escapeHtml(f.label)}</button>`
+    )
+    .join("");
+
+  const totalReplies = allThreads.reduce((acc, t) => acc + (t.replies?.length || 0), 0);
+
+  const cardsHtml = filtered.length
+    ? filtered
+        .map((thread) => {
+          const isSeed = thread.id.startsWith("thread-isceb-welcome");
+          const canModerate = !isSeed && (isAdminUser() || user.role === "TEACHER" || thread.authorUid === effectiveUid || thread.authorUid === user.id);
+          const repliesHtml = (thread.replies || []).length
+            ? thread.replies
+                .map((reply) => {
+                  const canDeleteReply =
+                    !reply.id.startsWith("reply-isceb-welcome") &&
+                    (isAdminUser() || user.role === "TEACHER" || reply.authorUid === effectiveUid || reply.authorUid === user.id);
+                  return `
+                    <div style="background: var(--bg); border: 1px solid var(--border); border-radius: 10px; padding: 10px 12px; display: grid; gap: 4px;">
+                      <div style="display: flex; justify-content: space-between; align-items: center; gap: 8px; flex-wrap: wrap;">
+                        <div style="display: flex; align-items: center; gap: 6px; flex-wrap: wrap;">
+                          <strong style="font-size: 12.5px; color: var(--navy);">${escapeHtml(reply.authorName)}</strong>
+                          ${getDiscussionRoleBadgeHtml(reply.authorRole)}
+                        </div>
+                        <div style="display: flex; align-items: center; gap: 6px;">
+                          <span style="font-size: 11px; color: var(--muted);">${escapeHtml(new Date(reply.timestampMs).toLocaleString())}</span>
+                          ${
+                            canDeleteReply
+                              ? `<button type="button" class="btn btn-outline btn-sm" style="color: var(--err); padding: 2px 8px;" data-action="delete-discussion-reply" data-thread-id="${escapeHtml(thread.id)}" data-reply-id="${escapeHtml(reply.id)}">Delete</button>`
+                              : ""
+                          }
+                        </div>
+                      </div>
+                      <div style="font-size: 13.5px; color: var(--text); white-space: pre-wrap; line-height: 1.55;">${escapeHtml(reply.body)}</div>
+                    </div>
+                  `;
+                })
+                .join("")
+            : `<div style="font-size: 12.5px; color: var(--muted); font-style: italic;">No answers yet — any student or instructor can answer below!</div>`;
+
+          const replyBoxHtml = isGuest
+            ? `<div style="display: flex; justify-content: space-between; align-items: center; gap: 10px; padding: 10px 12px; background: #FEF3C7; border-radius: 10px; flex-wrap: wrap;">
+                <span style="font-size: 12.5px; color: var(--navy); font-weight: 600;">Register or sign in as a student to post an answer.</span>
+                <button type="button" class="btn btn-primary btn-sm" data-action="go-profile-for-discussion">Register / Sign In</button>
+              </div>`
+            : `<form class="discussion-reply-form" data-thread-id="${escapeHtml(thread.id)}" style="display: flex; gap: 8px; align-items: flex-end; flex-wrap: wrap;">
+                <textarea class="textarea discussion-reply-input" rows="2" placeholder="Write your answer or peer explanation..." style="flex: 1 1 260px; min-height: 46px;" required></textarea>
+                <button type="submit" class="btn btn-primary" style="min-height: 46px;">Post Answer</button>
+              </form>`;
+
+          return `
+            <div class="card" style="margin-bottom: 14px; display: grid; gap: 10px;">
+              <div style="display: flex; justify-content: space-between; align-items: flex-start; gap: 10px; flex-wrap: wrap;">
+                <div style="display: flex; gap: 6px; align-items: center; flex-wrap: wrap;">
+                  <span class="badge" style="background: rgba(11, 31, 59, 0.08); color: var(--navy);">${escapeHtml(thread.moduleTag)}</span>
+                  ${getDiscussionRoleBadgeHtml(thread.authorRole)}
+                  <span class="badge" style="background: ${thread.isResolved ? "#DCFCE7" : "#FEF3C7"}; color: ${thread.isResolved ? "#15803D" : "#92400E"};">
+                    ${thread.isResolved ? "Answered" : "Open Question"}
+                  </span>
+                </div>
+                ${
+                  canModerate
+                    ? `<div style="display: flex; gap: 6px; flex-wrap: wrap;">
+                        <button type="button" class="btn btn-outline btn-sm" data-action="toggle-resolve-discussion" data-thread-id="${escapeHtml(thread.id)}">
+                          ${thread.isResolved ? "Re-open" : "Mark Answered"}
+                        </button>
+                        <button type="button" class="btn btn-outline btn-sm" style="color: var(--err);" data-action="delete-discussion-thread" data-thread-id="${escapeHtml(thread.id)}">Delete</button>
+                      </div>`
+                    : ""
+                }
+              </div>
+
+              <div>
+                <h3 style="margin: 0 0 6px; color: var(--navy); font-size: 16.5px;">${escapeHtml(thread.title)}</h3>
+                <p style="margin: 0 0 6px; font-size: 14px; color: var(--text); white-space: pre-wrap; line-height: 1.55;">${escapeHtml(thread.question)}</p>
+                <div style="font-size: 11.5px; color: var(--muted);">Asked by ${escapeHtml(thread.authorName)} • ${escapeHtml(new Date(thread.timestampMs).toLocaleString())}</div>
+              </div>
+
+              <div style="border-top: 1px solid var(--border); padding-top: 10px; display: grid; gap: 8px;">
+                <div style="font-size: 12.5px; font-weight: 700; color: var(--navy);">
+                  Answers &amp; Peer Discussion (${(thread.replies || []).length})
+                </div>
+                ${repliesHtml}
+                ${replyBoxHtml}
+              </div>
+            </div>
+          `;
+        })
+        .join("")
+    : `<div class="card" style="text-align: center; padding: 28px;">
+        <h3 style="margin: 0 0 6px; color: var(--navy);">No Discussions Found</h3>
+        <p style="margin: 0; color: var(--muted); font-size: 13.5px;">Ask a question so fellow registered students and instructors can discuss it with you.</p>
+      </div>`;
+
+  return `
+    <div class="card card-navy" style="margin-bottom: 16px;">
+      <div style="display: flex; justify-content: space-between; align-items: center; gap: 12px; flex-wrap: wrap;">
+        <div style="min-width: 0; flex: 1 1 240px;">
+          <span class="badge badge-gold">OPEN COMMUNITY Q&amp;A • ${allThreads.length} TOPICS • ${totalReplies} REPLIES</span>
+          <h2 style="margin: 6px 0 4px; color: #fff; font-size: 20px;">ISCEB Student Discussion Box</h2>
+          <p style="margin: 0; font-size: 12.5px; color: #CBD5E1;">Open to every registered student — ask questions anytime and answer classmates across Web &amp; Android.</p>
+        </div>
+        ${
+          isGuest
+            ? `<button type="button" class="btn btn-gold" data-action="go-profile-for-discussion">Register to Ask / Answer</button>`
+            : `<button type="button" class="btn btn-gold" id="openAskDiscussionBtn" data-action="open-ask-discussion">+ Ask a Question</button>`
+        }
+      </div>
+    </div>
+
+    <div class="card" style="margin-bottom: 16px; display: grid; gap: 10px; padding: 14px;">
+      <input type="search" id="discussionSearchInput" class="input" placeholder="Search questions, replies, or module tags..." value="${escapeHtml(discussionSearchQuery)}" />
+      <div style="display: flex; gap: 8px; flex-wrap: wrap; align-items: center;">
+        ${filtersHtml}
+      </div>
+    </div>
+
+    ${cardsHtml}
+  `;
+}
+
+function openAskDiscussionModal() {
+  const user = getActiveUser();
+  if (isGuestUser() && !cloudUser && !isAdminUser()) {
+    openModal(
+      "Student Sign-In Required",
+      `<div style="display: grid; gap: 12px; font-size: 13.5px;">
+        <p style="margin: 0; color: var(--muted);">Register as a student on the Profile tab (or sign in with Google) to ask questions and reply to fellow students.</p>
+        <button type="button" class="btn btn-primary" data-modal-action="go-profile-from-discussion">Open Student Profile &amp; Registration</button>
+      </div>`
+    );
+    return;
+  }
+
+  const tagOptions = [
+    "General SCM",
+    ...(state.modules || []).slice(0, 12).map((m) => `Module ${m.number}`),
+    "Exam & Quiz",
+    "Assignment"
+  ]
+    .map((tag) => `<option value="${escapeHtml(tag)}">${escapeHtml(tag)}</option>`)
+    .join("");
+
+  openModal(
+    "Ask a Question in Discussion Box",
+    `<form id="discussionQuestionForm" style="display: grid; gap: 10px;">
+      <label style="display: grid; gap: 4px; font-size: 12.5px; font-weight: 700; color: var(--navy);">
+        Module / Topic
+        <select id="discussionModuleTagInput" class="input">${tagOptions}</select>
+      </label>
+
+      <label style="display: grid; gap: 4px; font-size: 12.5px; font-weight: 700; color: var(--navy);">
+        Question Headline *
+        <input type="text" id="discussionTitleInput" class="input" placeholder="e.g., How to calculate safety stock with variable lead time?" required />
+      </label>
+
+      <label style="display: grid; gap: 4px; font-size: 12.5px; font-weight: 700; color: var(--navy);">
+        Question Details *
+        <textarea id="discussionBodyInput" class="textarea" rows="4" placeholder="Explain what topic or slide you want classmates or mentors to help with..." required></textarea>
+      </label>
+
+      <div style="font-size: 12px; color: var(--muted);">
+        Posting as <strong>${escapeHtml(user.fullName || cloudUser?.displayName || "ISCEB Student")}</strong> (${escapeHtml(user.role || "STUDENT")})
+      </div>
+
+      <button type="submit" class="btn btn-primary" id="discussionQuestionSubmitBtn">Post Question</button>
+    </form>`
+  );
+}
+
 function renderAboutIsceb() {
   const about = normalizeAboutIsceb(state.aboutIsceb);
   const overviewParagraphs = String(about.overview || "")
@@ -5291,6 +5677,7 @@ function render() {
     directory: ["ISCEB Leadership & Directory", "Founder, App Developer & Verified Faculty Members"],
     about: ["About ISCEB", "Who We Are, Mission, Vision, Core Values, Focus Areas & Contact"],
     notices: ["Notice Board", "Official ISCEB Circulars, Announcements & Uploaded Files"],
+    discussions: ["Discussion Box", "Open Student Q&A, Peer Answers & Topic Discussions"],
     profile: ["Student Profile & Credentialing", "Direct Registration, Google Cloud Sync & Online APK Updates"],
     admin: ["Admin Governance & Cloud Publishing", "Live Curriculum OTA Sync & APK Release Metadata"]
   };
@@ -5302,6 +5689,7 @@ function render() {
   if (state.currentView === "courses") container.innerHTML = renderCourses();
   else if (state.currentView === "exams") container.innerHTML = renderExams();
   else if (state.currentView === "notices") container.innerHTML = renderNoticeBoard();
+  else if (state.currentView === "discussions") container.innerHTML = renderDiscussionBox();
   else if (state.currentView === "learning") container.innerHTML = renderLearning();
   else if (state.currentView === "directory") container.innerHTML = renderDirectory();
   else if (state.currentView === "about") container.innerHTML = renderAboutIsceb();
@@ -6413,6 +6801,86 @@ function setupListeners() {
       if (target?.attachment) {
         openSyncedCloudMedia(target.attachment, { classId: "" });
       }
+    } else if (action === "filter-discussion-status") {
+      discussionStatusFilter = actBtn.dataset.status || "ALL";
+      render();
+    } else if (action === "open-ask-discussion") {
+      openAskDiscussionModal();
+    } else if (action === "go-profile-for-discussion") {
+      state.currentView = "profile";
+      saveState();
+      render();
+    } else if (action === "toggle-resolve-discussion") {
+      const tid = actBtn.dataset.threadId;
+      const target = (state.discussions || []).find((t) => t.id === tid);
+      if (!target) return;
+      const user = getActiveUser();
+      const effectiveUid = cloudUser?.uid || user.id;
+      const canToggle = isAdminUser() || user.role === "TEACHER" || target.authorUid === effectiveUid || target.authorUid === user.id;
+      if (!canToggle) {
+        showToast("Only the question author, Teacher, or Admin can update resolved status.", true);
+        return;
+      }
+      const nextResolved = !target.isResolved;
+      state.discussions = normalizeDiscussions(
+        (state.discussions || []).map((t) =>
+          t.id === tid ? { ...t, isResolved: nextResolved, updatedAtMs: Date.now() } : t
+        )
+      );
+      saveState();
+      updateChromeBadges();
+      render();
+      if (cloudUser && !tid.startsWith("thread-isceb-welcome")) {
+        toggleDiscussionResolvedInFirestore(tid, nextResolved);
+      }
+      showToast(nextResolved ? "Marked discussion as answered." : "Re-opened discussion.");
+    } else if (action === "delete-discussion-thread") {
+      const tid = actBtn.dataset.threadId;
+      const target = (state.discussions || []).find((t) => t.id === tid);
+      if (!target) return;
+      const user = getActiveUser();
+      const effectiveUid = cloudUser?.uid || user.id;
+      const canDelete = isAdminUser() || user.role === "TEACHER" || target.authorUid === effectiveUid || target.authorUid === user.id;
+      if (!canDelete) {
+        showToast("You can only delete your own questions.", true);
+        return;
+      }
+      if (!window.confirm(`Delete question "${target.title}"?`)) return;
+      state.discussions = (state.discussions || []).filter((t) => t.id !== tid);
+      saveState();
+      updateChromeBadges();
+      render();
+      if (cloudUser) {
+        deleteDiscussionThreadInFirestore(tid);
+      }
+      showToast("Question removed from Discussion Box.");
+    } else if (action === "delete-discussion-reply") {
+      const tid = actBtn.dataset.threadId;
+      const rid = actBtn.dataset.replyId;
+      const target = (state.discussions || []).find((t) => t.id === tid);
+      const reply = (target?.replies || []).find((r) => r.id === rid);
+      if (!target || !reply) return;
+      const user = getActiveUser();
+      const effectiveUid = cloudUser?.uid || user.id;
+      const canDelete = isAdminUser() || user.role === "TEACHER" || reply.authorUid === effectiveUid || reply.authorUid === user.id;
+      if (!canDelete) {
+        showToast("You can only delete your own answers.", true);
+        return;
+      }
+      state.discussions = normalizeDiscussions(
+        (state.discussions || []).map((t) =>
+          t.id === tid
+            ? { ...t, replies: (t.replies || []).filter((r) => r.id !== rid), updatedAtMs: Date.now() }
+            : t
+        )
+      );
+      saveState();
+      updateChromeBadges();
+      render();
+      if (cloudUser) {
+        deleteDiscussionReplyInFirestore(tid, rid);
+      }
+      showToast("Answer removed.");
     }
   });
 
@@ -6422,6 +6890,14 @@ function setupListeners() {
       saveState();
       render();
       const inp = document.getElementById("courseSearchInput");
+      if (inp) {
+        inp.focus();
+        inp.setSelectionRange(inp.value.length, inp.value.length);
+      }
+    } else if (e.target.id === "discussionSearchInput") {
+      discussionSearchQuery = e.target.value;
+      render();
+      const inp = document.getElementById("discussionSearchInput");
       if (inp) {
         inp.focus();
         inp.setSelectionRange(inp.value.length, inp.value.length);
@@ -6722,6 +7198,39 @@ function setupListeners() {
         }
         render();
       });
+    } else if (e.target.classList?.contains("discussion-reply-form")) {
+      e.preventDefault();
+      const user = getActiveUser();
+      if (isGuestUser() && !cloudUser && !isAdminUser()) {
+        showToast("Register or sign in on Profile first to answer.", true);
+        return;
+      }
+      const tid = e.target.dataset.threadId;
+      const inp = e.target.querySelector(".discussion-reply-input");
+      const body = (inp?.value || "").trim();
+      if (!tid || !body) return;
+      const now = Date.now();
+      const reply = {
+        id: `reply-${now}-${Math.random().toString(36).slice(2, 6)}`,
+        threadId: tid,
+        body: body.slice(0, 4000),
+        authorUid: cloudUser?.uid || user.id,
+        authorName: (user.fullName || cloudUser?.displayName || "ISCEB Student").slice(0, 160),
+        authorRole: isAdminUser() ? "ADMIN" : (user.role === "TEACHER" ? "TEACHER" : "STUDENT"),
+        timestampMs: now
+      };
+      state.discussions = normalizeDiscussions(
+        (state.discussions || []).map((t) =>
+          t.id === tid ? { ...t, replies: [...(t.replies || []), reply], updatedAtMs: now } : t
+        )
+      );
+      saveState();
+      updateChromeBadges();
+      render();
+      if (cloudUser) {
+        syncDiscussionReplyToFirestore(reply);
+      }
+      showToast("Answer posted to Discussion Box.");
     }
   });
 
@@ -6820,12 +7329,17 @@ function setupListeners() {
         showToast("Removed locally.");
         render();
       }
-    } else if (modalAct === "go-admin-from-notice") {
+    } else if (modalAction === "go-admin-from-notice") {
       closeModal();
       state.currentView = "admin";
       saveState();
       render();
-    } else if (modalAct === "remove-notice-attachment") {
+    } else if (modalAction === "go-profile-from-discussion") {
+      closeModal();
+      state.currentView = "profile";
+      saveState();
+      render();
+    } else if (modalAction === "remove-notice-attachment") {
       noticeComposerPickedFile = null;
       noticeComposerRemoveAttachment = true;
       const preview = document.getElementById("noticePickedFilePreview");
@@ -7317,6 +7831,42 @@ function setupListeners() {
         showToast("Saved About ISCEB locally. Sign in with Google Cloud Sync to push to all devices.");
         render();
       }
+    } else if (e.target.id === "discussionQuestionForm") {
+      const user = getActiveUser();
+      if (isGuestUser() && !cloudUser && !isAdminUser()) {
+        showToast("Register or sign in on Profile first to ask a question.", true);
+        return;
+      }
+      const title = (document.getElementById("discussionTitleInput")?.value || "").trim();
+      const question = (document.getElementById("discussionBodyInput")?.value || "").trim();
+      const moduleTag = (document.getElementById("discussionModuleTagInput")?.value || "General SCM").trim();
+      if (!title || !question) {
+        showToast("Please enter both a question headline and details.", true);
+        return;
+      }
+      const now = Date.now();
+      const thread = {
+        id: `thread-${now}-${Math.random().toString(36).slice(2, 6)}`,
+        title: title.slice(0, 300),
+        question: question.slice(0, 5000),
+        moduleTag: (moduleTag || "General SCM").slice(0, 120),
+        authorUid: cloudUser?.uid || user.id,
+        authorName: (user.fullName || cloudUser?.displayName || "ISCEB Student").slice(0, 160),
+        authorRole: isAdminUser() ? "ADMIN" : (user.role === "TEACHER" ? "TEACHER" : "STUDENT"),
+        isResolved: false,
+        timestampMs: now,
+        updatedAtMs: now,
+        replies: []
+      };
+      state.discussions = normalizeDiscussions([thread, ...(state.discussions || [])]);
+      saveState();
+      closeModal();
+      updateChromeBadges();
+      render();
+      if (cloudUser) {
+        syncDiscussionThreadToFirestore(thread);
+      }
+      showToast("Question posted to ISCEB Discussion Box.");
     }
   });
 }

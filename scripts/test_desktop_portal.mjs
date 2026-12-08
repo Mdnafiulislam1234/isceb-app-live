@@ -21,8 +21,12 @@ import {
   evaluateCertificateEligibility,
   isCloudSyncedMedia,
   normalizeAboutIsceb,
+  normalizeDiscussions,
   normalizeNotices,
+  DEFAULT_DISCUSSIONS,
   DEFAULT_NOTICES,
+  buildFirestoreDiscussionReplyPayload,
+  buildFirestoreDiscussionThreadPayload,
   parseMcqQuestionsFromText,
   splitBytesIntoLessonFileChunks
 } from "../public/desktop/curriculum-data.js";
@@ -1063,4 +1067,83 @@ test("Add/Edit ISCEB Member modal supports photo upload preview, removal, and Fi
   assert.ok(appJs.includes("pendingMemberPhotoDataUrl") && appJs.includes("pendingMemberPhotoCleared"));
   assert.ok(appJs.includes('releaseNotes: `${existingId ? "Updated" : "Added"} ISCEB Member: ${fullName}`'));
 });
+
+test("Open Student Discussion Box supports asking questions, peer replies, Firestore payloads, and menu navigation", () => {
+  assert.ok(Array.isArray(DEFAULT_DISCUSSIONS) && DEFAULT_DISCUSSIONS.length >= 1);
+
+  const normalized = normalizeDiscussions([
+    {
+      id: "t-resolved",
+      title: "Solved EOQ question",
+      question: "How does setup cost affect EOQ?",
+      authorUid: "stu-1",
+      authorName: "Nusrat Jahan",
+      authorRole: "STUDENT",
+      isResolved: true,
+      timestampMs: 2000,
+      replies: []
+    },
+    {
+      id: "t-open",
+      title: "Safety Stock formula doubt",
+      question: "Need clarification on lead-time variability",
+      authorUid: "stu-2",
+      authorName: "Tariqul Islam",
+      authorRole: "STUDENT",
+      isResolved: false,
+      timestampMs: 1000,
+      replies: [
+        {
+          id: "r-peer-1",
+          threadId: "t-open",
+          body: "Check Module 3 slide 12 for the combined sigma formula.",
+          authorUid: "stu-3",
+          authorName: "Farhana Akter",
+          authorRole: "STUDENT",
+          timestampMs: 3000
+        }
+      ]
+    }
+  ]);
+
+  assert.equal(normalized.length, 2);
+  assert.equal(normalized[0].id, "t-open", "Unresolved active discussions must sort before resolved ones");
+  assert.equal(normalized[0].replies.length, 1);
+
+  const threadPayload = buildFirestoreDiscussionThreadPayload({
+    id: "t-open",
+    title: "Safety Stock formula doubt",
+    question: "Need clarification on lead-time variability",
+    moduleTag: "Module 3",
+    authorUid: "stu-2",
+    authorName: "Tariqul Islam",
+    authorRole: "STUDENT",
+    timestampMs: 1000,
+    serverTimestampToken: "TS"
+  });
+  assert.equal(threadPayload.authorRole, "STUDENT");
+  assert.equal(threadPayload.isResolved, false);
+
+  const replyPayload = buildFirestoreDiscussionReplyPayload({
+    id: "r-peer-1",
+    threadId: "t-open",
+    body: "Peer student answer",
+    authorUid: "stu-3",
+    authorName: "Farhana Akter",
+    authorRole: "STUDENT",
+    timestampMs: 3000,
+    serverTimestampToken: "TS"
+  });
+  assert.equal(replyPayload.threadId, "t-open");
+  assert.equal(replyPayload.authorRole, "STUDENT");
+
+  const desktopHtml = fs.readFileSync("./public/desktop/index.html", "utf8");
+  assert.ok(desktopHtml.includes('data-view="discussions"') && desktopHtml.includes("Discussion Box"));
+  assert.ok(desktopHtml.includes('id="navDiscussionCount"'));
+
+  const appJs = fs.readFileSync("./public/desktop/app.js", "utf8");
+  assert.ok(appJs.includes("function renderDiscussionBox()") && appJs.includes("function openAskDiscussionModal("));
+  assert.ok(appJs.includes('id="discussionQuestionForm"') && appJs.includes("discussion-reply-form"));
+});
+
 

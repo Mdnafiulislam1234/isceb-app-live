@@ -498,6 +498,7 @@ fun AppDesktopSidebar(
     examCount: Int = 5,
     assignmentCount: Int = 4,
     noticeCount: Int = 1,
+    discussionCount: Int = 1,
     certificateStatusLabel: String = "Issued",
     membersCount: Int = 8,
     curriculumVersionTag: String = "v1.6.0",
@@ -506,6 +507,7 @@ fun AppDesktopSidebar(
     isCloudSynced: Boolean = false,
     onOpenExamsAndAssignments: () -> Unit = { onTabSelected(NavTab.MODULES) },
     onOpenNoticeBoard: () -> Unit = {},
+    onOpenDiscussionBox: () -> Unit = {},
     onOpenAdminGovernance: () -> Unit = { onTabSelected(NavTab.PROFILE) },
     onCheckAppUpdateClick: () -> Unit = {},
     onOpenApkPortalClick: () -> Unit = {},
@@ -569,6 +571,7 @@ fun AppDesktopSidebar(
                 examCount = examCount,
                 assignmentCount = assignmentCount,
                 noticeCount = noticeCount,
+                discussionCount = discussionCount,
                 certificateStatusLabel = certificateStatusLabel,
                 membersCount = membersCount,
                 isAdmin = isAdmin,
@@ -580,6 +583,7 @@ fun AppDesktopSidebar(
                 isCloudSynced = isCloudSynced,
                 onOpenExamsAndAssignments = onOpenExamsAndAssignments,
                 onOpenNoticeBoard = onOpenNoticeBoard,
+                onOpenDiscussionBox = onOpenDiscussionBox,
                 onOpenAdminGovernance = onOpenAdminGovernance,
                 onCheckAppUpdateClick = onCheckAppUpdateClick,
                 onOpenApkPortalClick = onOpenApkPortalClick
@@ -598,6 +602,7 @@ fun IscebWorkspaceCard(
     examCount: Int,
     assignmentCount: Int,
     noticeCount: Int = 1,
+    discussionCount: Int = 1,
     certificateStatusLabel: String,
     membersCount: Int,
     isAdmin: Boolean,
@@ -608,6 +613,7 @@ fun IscebWorkspaceCard(
     isCloudSynced: Boolean,
     onOpenExamsAndAssignments: () -> Unit,
     onOpenNoticeBoard: () -> Unit = {},
+    onOpenDiscussionBox: () -> Unit = {},
     onOpenAdminGovernance: () -> Unit,
     onCheckAppUpdateClick: () -> Unit,
     onOpenApkPortalClick: () -> Unit,
@@ -635,6 +641,7 @@ fun IscebWorkspaceCard(
                 examCount = examCount,
                 assignmentCount = assignmentCount,
                 noticeCount = noticeCount,
+                discussionCount = discussionCount,
                 certificateStatusLabel = certificateStatusLabel,
                 membersCount = membersCount,
                 isAdmin = isAdmin,
@@ -646,6 +653,7 @@ fun IscebWorkspaceCard(
                 isCloudSynced = isCloudSynced,
                 onOpenExamsAndAssignments = onOpenExamsAndAssignments,
                 onOpenNoticeBoard = onOpenNoticeBoard,
+                onOpenDiscussionBox = onOpenDiscussionBox,
                 onOpenAdminGovernance = onOpenAdminGovernance,
                 onCheckAppUpdateClick = onCheckAppUpdateClick,
                 onOpenApkPortalClick = onOpenApkPortalClick
@@ -664,6 +672,7 @@ private fun IscebWorkspaceMenuSection(
     examCount: Int,
     assignmentCount: Int,
     noticeCount: Int,
+    discussionCount: Int,
     certificateStatusLabel: String,
     membersCount: Int,
     isAdmin: Boolean,
@@ -675,6 +684,7 @@ private fun IscebWorkspaceMenuSection(
     isCloudSynced: Boolean,
     onOpenExamsAndAssignments: () -> Unit,
     onOpenNoticeBoard: () -> Unit,
+    onOpenDiscussionBox: () -> Unit,
     onOpenAdminGovernance: () -> Unit,
     onCheckAppUpdateClick: () -> Unit,
     onOpenApkPortalClick: () -> Unit
@@ -716,6 +726,13 @@ private fun IscebWorkspaceMenuSection(
             isHighlighted = false,
             testTag = "desktop_nav_notice_board",
             onClick = onOpenNoticeBoard
+        )
+        WorkspaceMenuItemRow(
+            label = "Discussion Box",
+            badgeText = "$discussionCount",
+            isHighlighted = false,
+            testTag = "desktop_nav_discussion_box",
+            onClick = onOpenDiscussionBox
         )
         WorkspaceMenuItemRow(
             label = "My Learning & Certificate",

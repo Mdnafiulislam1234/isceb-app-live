@@ -25,13 +25,18 @@ import com.example.model.CertificateEligibility
 import com.example.model.CertificateRecord
 import com.example.model.CertificateStatus
 import com.example.model.CertificationEligibilityStatus
+import com.example.model.DiscussionReply
+import com.example.model.DiscussionThread
 import com.example.model.LessonMedia
 import com.example.model.MediaType
 import com.example.model.NoticeCategory
 import com.example.model.NoticeItem
+import com.example.model.UserProfile
 import com.example.model.UserProgress
+import com.example.model.UserRole
 import com.example.ui.components.CertificatePreviewCard
 import com.example.ui.screens.ClassDetailScreen
+import com.example.ui.screens.DiscussionBoxScreen
 import com.example.ui.screens.ModuleDetailScreen
 import com.example.ui.screens.MyLearningScreen
 import com.example.ui.screens.NoticeBoardScreen
@@ -446,6 +451,8 @@ class UiLayoutVerificationTest {
         composeTestRule.onNodeWithText("Exams & Assignments", useUnmergedTree = true).assertIsDisplayed()
         composeTestRule.onNodeWithTag("desktop_nav_notice_board", useUnmergedTree = true).assertIsDisplayed()
         composeTestRule.onNodeWithText("Notice Board", useUnmergedTree = true).assertIsDisplayed()
+        composeTestRule.onNodeWithTag("desktop_nav_discussion_box", useUnmergedTree = true).assertIsDisplayed()
+        composeTestRule.onNodeWithText("Discussion Box", useUnmergedTree = true).assertIsDisplayed()
         composeTestRule.onNodeWithText("My Learning & Certificate", useUnmergedTree = true).assertIsDisplayed()
         composeTestRule.onNodeWithText("ISCEB Directory & Team", useUnmergedTree = true).assertIsDisplayed()
         composeTestRule.onNodeWithText("Admin Governance", useUnmergedTree = true).assertIsDisplayed()
@@ -517,6 +524,89 @@ class UiLayoutVerificationTest {
         composeTestRule.waitForIdle()
 
         assertEquals("Class Schedule Circular", savedTitle)
+    }
+
+    @Test
+    fun `discussion box screen allows registered student to ask question and reply to peer at 360dp`() {
+        val sampleThreads = listOf(
+            DiscussionThread(
+                id = "t-1",
+                title = "What is the bullwhip effect?",
+                question = "Could someone explain why small demand shifts amplify upstream?",
+                moduleTag = "Module 2",
+                authorUid = "stu-alice",
+                authorName = "Alice Rahman",
+                authorRole = UserRole.STUDENT,
+                isResolved = false,
+                replies = listOf(
+                    DiscussionReply(
+                        id = "r-1",
+                        threadId = "t-1",
+                        body = "Batch ordering and price promotions exaggerate signals across tiers.",
+                        authorUid = "stu-bob",
+                        authorName = "Bob Hasan",
+                        authorRole = UserRole.STUDENT
+                    )
+                )
+            )
+        )
+        val registeredStudent = UserProfile(
+            id = "stu-carol",
+            fullName = "Carol Begum",
+            email = "carol@isceb.org",
+            role = UserRole.STUDENT,
+            studentId = "ISCEB-PGD-2026-2001"
+        )
+        var askedTitle = ""
+        var postedReply = ""
+
+        composeTestRule.setContent {
+            MyApplicationTheme {
+                Box(modifier = Modifier.width(360.dp)) {
+                    DiscussionBoxScreen(
+                        discussions = sampleThreads,
+                        modules = emptyList(),
+                        currentUser = registeredStudent,
+                        cloudUserUid = null,
+                        isAdmin = false,
+                        isTeacher = false,
+                        onBack = {},
+                        onGoToProfileRegister = {},
+                        onAskQuestion = { title, _, _, onDone ->
+                            askedTitle = title
+                            onDone(true)
+                        },
+                        onPostReply = { _, body, onDone ->
+                            postedReply = body
+                            onDone(true)
+                        },
+                        onToggleResolved = {},
+                        onDeleteThread = {},
+                        onDeleteReply = { _, _ -> }
+                    )
+                }
+            }
+        }
+        composeTestRule.waitForIdle()
+
+        composeTestRule.onNodeWithText("Discussion Box", useUnmergedTree = true).assertIsDisplayed()
+        composeTestRule.onNodeWithTag("discussion_thread_card_t-1", useUnmergedTree = true).assertIsDisplayed()
+        composeTestRule.onNodeWithTag("discussion_reply_item_r-1", useUnmergedTree = true).assertIsDisplayed()
+
+        // Peer student answers directly on the open thread
+        composeTestRule.onNodeWithTag("input_reply_t-1").performTextInput("Information sharing across ERP reduces it.")
+        composeTestRule.onNodeWithTag("btn_send_reply_t-1").performClick()
+        composeTestRule.waitForIdle()
+        assertEquals("Information sharing across ERP reduces it.", postedReply)
+
+        // Student opens Ask Question modal and posts a question
+        composeTestRule.onNodeWithTag("btn_ask_discussion_question").performClick()
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("input_discussion_question_title").performTextInput("EOQ formula doubt")
+        composeTestRule.onNodeWithTag("input_discussion_question_body").performTextInput("Does holding cost include insurance?")
+        composeTestRule.onNodeWithTag("btn_submit_discussion_question").performClick()
+        composeTestRule.waitForIdle()
+        assertEquals("EOQ formula doubt", askedTitle)
     }
 }
 

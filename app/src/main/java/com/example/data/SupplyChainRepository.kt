@@ -22,6 +22,8 @@ import com.example.model.CoursePart
 import com.example.model.CourseScheduleConfig
 import com.example.model.CurriculumPublishManifest
 import com.example.model.DeveloperProfile
+import com.example.model.DiscussionReply
+import com.example.model.DiscussionThread
 import com.example.model.ExamAttempt
 import com.example.model.ExamQuestion
 import com.example.model.FounderProfile
@@ -139,6 +141,9 @@ class SupplyChainRepository(
 
     private val _notices = MutableStateFlow<List<NoticeItem>>(emptyList())
     val notices: StateFlow<List<NoticeItem>> = _notices.asStateFlow()
+
+    private val _discussions = MutableStateFlow<List<DiscussionThread>>(emptyList())
+    val discussions: StateFlow<List<DiscussionThread>> = _discussions.asStateFlow()
 
     private val _modules = MutableStateFlow<List<CourseModule>>(emptyList())
     val modules: StateFlow<List<CourseModule>> = _modules.asStateFlow()
@@ -458,6 +463,20 @@ class SupplyChainRepository(
             sortNotices(loadedNotices)
         }
         _notices.value = effectiveNotices
+
+        // Load Discussion Box Q&A threads
+        val discussionsJson = prefs.getString("isceb_discussions_json", null)
+        val loadedDiscussions = try {
+            if (!discussionsJson.isNullOrBlank()) deserializeDiscussions(discussionsJson) else emptyList()
+        } catch (_: Exception) {
+            emptyList()
+        }
+        val effectiveDiscussions = if (loadedDiscussions.isEmpty() && discussionsJson == null) {
+            getInitialDiscussions().also { persistDiscussions(it) }
+        } else {
+            sortDiscussions(loadedDiscussions)
+        }
+        _discussions.value = effectiveDiscussions
 
         // Load Real Registered LMS Accounts (purging any legacy demo profiles)
         val accountsJson = prefs.getString("lms_user_accounts_json", null)
@@ -1781,6 +1800,46 @@ class SupplyChainRepository(
         persistAuditLogs(merged)
     }
 
+    fun mergeCloudDiscussions(remoteThreads: List<DiscussionThread>, remoteReplies: List<DiscussionReply>) {
+        val repliesByThread = remoteReplies.groupBy { it.threadId }
+        val localById = _discussions.value.associateBy { it.id }
+        val mergedMap = linkedMapOf<String, DiscussionThread>()
+
+        // Preserve seeded starter thread or locally created offline threads not yet pushed
+        localById.values.forEach { local ->
+            if (local.id.startsWith("thread-isceb-welcome") || remoteThreads.none { it.id == local.id }) {
+                val extraReplies = repliesByThread[local.id].orEmpty()
+                val combinedReplies = mergeReplyLists(local.replies, extraReplies)
+                mergedMap[local.id] = local.copy(replies = combinedReplies)
+            }
+        }
+
+        remoteThreads.forEach { remote ->
+            val localReplies = localById[remote.id]?.replies.orEmpty()
+            val cloudReplies = repliesByThread[remote.id].orEmpty()
+            val combinedReplies = if (cloudReplies.isNotEmpty()) {
+                val cloudIds = cloudReplies.map { it.id }.toSet()
+                val pendingLocal = localReplies.filterNot { it.id in cloudIds }
+                (cloudReplies + pendingLocal).sortedBy { it.timestampMs }
+            } else {
+                localReplies.sortedBy { it.timestampMs }
+            }
+            mergedMap[remote.id] = remote.copy(replies = combinedReplies)
+        }
+
+        val sorted = sortDiscussions(mergedMap.values.toList())
+        _discussions.value = sorted
+        persistDiscussions(sorted)
+    }
+
+    private fun mergeReplyLists(local: List<DiscussionReply>, remote: List<DiscussionReply>): List<DiscussionReply> {
+        if (remote.isEmpty()) return local.sortedBy { it.timestampMs }
+        val byId = linkedMapOf<String, DiscussionReply>()
+        local.forEach { byId[it.id] = it }
+        remote.forEach { byId[it.id] = it }
+        return byId.values.sortedBy { it.timestampMs }
+    }
+
     // ================= ADMIN SETTINGS & MANAGEMENT =================
 
     fun updateAdminSettings(settings: AdminCompletionSettings) {
@@ -2015,6 +2074,210 @@ class SupplyChainRepository(
                 createdAtMs = baseTime,
                 updatedAtMs = baseTime,
                 attachment = null
+            )
+        )
+    }
+
+    fun upsertDiscussionThread(thread: DiscussionThread) {
+        val current = _discussions.value.toMutableList()
+        val idx = current.indexOfFirst { it.id == thread.id }
+        val normalized = thread.copy(
+            title = thread.title.trim(),
+            question = thread.question.trim(),
+            moduleTag = thread.moduleTag.trim().ifBlank { "General SCM" },
+            updatedAtMs = System.currentTimeMillis()
+        )
+        if (idx >= 0) {
+            current[idx] = normalized.copy(replies = current[idx].replies)
+        } else {
+            current.add(0, normalized)
+        }
+        val sorted = sortDiscussions(current)
+        _discussions.value = sorted
+        persistDiscussions(sorted)
+    }
+
+    fun addDiscussionReply(reply: DiscussionReply) {
+        val updated = _discussions.value.map { thread ->
+            if (thread.id == reply.threadId) {
+                val filtered = thread.replies.filterNot { it.id == reply.id } + reply
+                thread.copy(
+                    replies = filtered.sortedBy { it.timestampMs },
+                    updatedAtMs = maxOf(thread.updatedAtMs, reply.timestampMs)
+                )
+            } else {
+                thread
+            }
+        }
+        val sorted = sortDiscussions(updated)
+        _discussions.value = sorted
+        persistDiscussions(sorted)
+    }
+
+    fun toggleDiscussionResolved(threadId: String, resolved: Boolean? = null) {
+        val updated = _discussions.value.map { thread ->
+            if (thread.id == threadId) {
+                thread.copy(
+                    isResolved = resolved ?: !thread.isResolved,
+                    updatedAtMs = System.currentTimeMillis()
+                )
+            } else {
+                thread
+            }
+        }
+        val sorted = sortDiscussions(updated)
+        _discussions.value = sorted
+        persistDiscussions(sorted)
+    }
+
+    fun deleteDiscussionThread(threadId: String) {
+        val updated = sortDiscussions(_discussions.value.filterNot { it.id == threadId })
+        _discussions.value = updated
+        persistDiscussions(updated)
+    }
+
+    fun deleteDiscussionReply(threadId: String, replyId: String) {
+        val updated = _discussions.value.map { thread ->
+            if (thread.id == threadId) {
+                thread.copy(
+                    replies = thread.replies.filterNot { it.id == replyId },
+                    updatedAtMs = System.currentTimeMillis()
+                )
+            } else {
+                thread
+            }
+        }
+        val sorted = sortDiscussions(updated)
+        _discussions.value = sorted
+        persistDiscussions(sorted)
+    }
+
+    private fun sortDiscussions(list: List<DiscussionThread>): List<DiscussionThread> {
+        return list.sortedWith(
+            compareBy<DiscussionThread> { it.isResolved }
+                .thenByDescending { maxOf(it.updatedAtMs, it.replies.maxOfOrNull { r -> r.timestampMs } ?: it.timestampMs) }
+                .thenByDescending { it.timestampMs }
+        )
+    }
+
+    private fun persistDiscussions(list: List<DiscussionThread>) {
+        prefs.edit().putString("isceb_discussions_json", serializeDiscussions(list)).apply()
+    }
+
+    private fun serializeDiscussions(list: List<DiscussionThread>): String {
+        val arr = JSONArray()
+        list.forEach { t ->
+            val repliesArr = JSONArray()
+            t.replies.forEach { r ->
+                repliesArr.put(JSONObject().apply {
+                    put("id", r.id)
+                    put("threadId", r.threadId)
+                    put("body", r.body)
+                    put("authorUid", r.authorUid)
+                    put("authorName", r.authorName)
+                    put("authorRole", r.authorRole.name)
+                    put("timestampMs", r.timestampMs)
+                })
+            }
+            arr.put(JSONObject().apply {
+                put("id", t.id)
+                put("title", t.title)
+                put("question", t.question)
+                put("moduleTag", t.moduleTag)
+                put("authorUid", t.authorUid)
+                put("authorName", t.authorName)
+                put("authorRole", t.authorRole.name)
+                put("isResolved", t.isResolved)
+                put("timestampMs", t.timestampMs)
+                put("updatedAtMs", t.updatedAtMs)
+                put("replies", repliesArr)
+            })
+        }
+        return arr.toString()
+    }
+
+    private fun deserializeDiscussions(json: String): List<DiscussionThread> {
+        if (json.isBlank()) return emptyList()
+        val arr = JSONArray(json)
+        val result = mutableListOf<DiscussionThread>()
+        for (i in 0 until arr.length()) {
+            val obj = arr.optJSONObject(i) ?: continue
+            val id = obj.optString("id", "").ifBlank { "thread-$i" }
+            val title = obj.optString("title", "").trim()
+            val question = obj.optString("question", "").trim()
+            if (title.isBlank() || question.isBlank()) continue
+            val role = try {
+                UserRole.valueOf(obj.optString("authorRole", UserRole.STUDENT.name))
+            } catch (_: Exception) {
+                UserRole.STUDENT
+            }
+            val repliesArr = obj.optJSONArray("replies") ?: JSONArray()
+            val replies = mutableListOf<DiscussionReply>()
+            for (j in 0 until repliesArr.length()) {
+                val rObj = repliesArr.optJSONObject(j) ?: continue
+                val body = rObj.optString("body", "").trim()
+                if (body.isBlank()) continue
+                val rRole = try {
+                    UserRole.valueOf(rObj.optString("authorRole", UserRole.STUDENT.name))
+                } catch (_: Exception) {
+                    UserRole.STUDENT
+                }
+                replies.add(
+                    DiscussionReply(
+                        id = rObj.optString("id", "").ifBlank { "reply-$i-$j" },
+                        threadId = rObj.optString("threadId", id),
+                        body = body,
+                        authorUid = rObj.optString("authorUid", ""),
+                        authorName = rObj.optString("authorName", "ISCEB Student"),
+                        authorRole = rRole,
+                        timestampMs = rObj.optLong("timestampMs", System.currentTimeMillis())
+                    )
+                )
+            }
+            result.add(
+                DiscussionThread(
+                    id = id,
+                    title = title,
+                    question = question,
+                    moduleTag = obj.optString("moduleTag", "General SCM"),
+                    authorUid = obj.optString("authorUid", ""),
+                    authorName = obj.optString("authorName", "ISCEB Student"),
+                    authorRole = role,
+                    isResolved = obj.optBoolean("isResolved", false),
+                    timestampMs = obj.optLong("timestampMs", System.currentTimeMillis()),
+                    updatedAtMs = obj.optLong("updatedAtMs", System.currentTimeMillis()),
+                    replies = replies.sortedBy { it.timestampMs }
+                )
+            )
+        }
+        return sortDiscussions(result)
+    }
+
+    private fun getInitialDiscussions(): List<DiscussionThread> {
+        val baseTime = 1765000100000L
+        return listOf(
+            DiscussionThread(
+                id = "thread-isceb-welcome",
+                title = "Welcome to the Open ISCEB Student Discussion Box — Ask & Answer Peers",
+                question = "Did not understand a concept from class, assignment, or exam preparation? Post your question here so fellow PGD students, teachers, and ISCEB mentors can explain and discuss solutions together.",
+                moduleTag = "General SCM",
+                authorUid = "isceb-founder-seed",
+                authorName = "ISCEB Academic Forum",
+                authorRole = UserRole.ADMIN,
+                isResolved = false,
+                timestampMs = baseTime,
+                updatedAtMs = baseTime,
+                replies = listOf(
+                    DiscussionReply(
+                        id = "reply-isceb-welcome-1",
+                        threadId = "thread-isceb-welcome",
+                        body = "All registered students can ask questions and reply to help each other at any time. Select a module tag or tap Answer to help a classmate.",
+                        authorUid = "isceb-dev-seed",
+                        authorName = "ISCEB Peer Support",
+                        authorRole = UserRole.TEACHER,
+                        timestampMs = baseTime + 60_000L
+                    )
+                )
             )
         )
     }
@@ -2410,6 +2673,7 @@ class SupplyChainRepository(
         val initialAssignments = getInitialModuleAssignments()
         val initialMembers = getInitialMembers()
         val initialNotices = getInitialNotices()
+        val initialDiscussions = getInitialDiscussions()
 
         _modules.value = initialMods
         _classes.value = initialCls
@@ -2425,6 +2689,7 @@ class SupplyChainRepository(
         _founderProfile.value = FounderProfile()
         _iscebMembers.value = initialMembers
         _notices.value = initialNotices
+        _discussions.value = initialDiscussions
 
         prefs.edit().clear().apply()
         prefs.edit()
@@ -2444,6 +2709,7 @@ class SupplyChainRepository(
             .apply()
         persistMembers(initialMembers)
         persistNotices(initialNotices)
+        persistDiscussions(initialDiscussions)
         loadStudentProgress(_currentUser.value.id)
     }
 

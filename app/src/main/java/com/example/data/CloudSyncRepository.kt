@@ -16,6 +16,8 @@ import com.example.model.CourseModule
 import com.example.model.CoursePart
 import com.example.model.CourseScheduleConfig
 import com.example.model.CurriculumPublishManifest
+import com.example.model.DiscussionReply
+import com.example.model.DiscussionThread
 import com.example.model.ExamAttempt
 import com.example.model.ExamQuestion
 import com.example.model.LessonMedia
@@ -745,6 +747,155 @@ class CloudSyncRepository(
             .limit(100)
             .snapshots()
             .map { qs -> qs.documents.mapNotNull { docToAuditLog(it) } }
+    }
+
+    fun observeDiscussions(): Flow<List<DiscussionThread>> {
+        requireUserId()
+        return db.collection(COLLECTION_DISCUSSIONS)
+            .orderBy("timestampMs", Query.Direction.DESCENDING)
+            .limit(150)
+            .snapshots()
+            .map { qs -> qs.documents.mapNotNull { docToDiscussionThread(it) } }
+    }
+
+    fun observeDiscussionReplies(): Flow<List<DiscussionReply>> {
+        requireUserId()
+        return db.collectionGroup(COLLECTION_REPLIES)
+            .snapshots()
+            .map { qs -> qs.documents.mapNotNull { docToDiscussionReply(it) } }
+    }
+
+    suspend fun createOrUpdateDiscussionThread(thread: DiscussionThread, isCreate: Boolean = true): Result<Unit> {
+        val uid = requireUserId()
+        val safeId = sanitizeFirestoreId(thread.id)
+        val docRef = db.collection(COLLECTION_DISCUSSIONS).document(safeId)
+        val safeRole = when (thread.authorRole) {
+            UserRole.ADMIN -> "ADMIN"
+            UserRole.TEACHER -> "TEACHER"
+            else -> "STUDENT"
+        }
+        return try {
+            if (isCreate) {
+                val payload = mapOf<String, Any>(
+                    "id" to safeId,
+                    "title" to thread.title.trim().take(300),
+                    "question" to thread.question.trim().take(5000),
+                    "moduleTag" to thread.moduleTag.trim().take(120),
+                    "authorUid" to uid,
+                    "authorName" to thread.authorName.ifBlank { "ISCEB Student" }.take(160),
+                    "authorRole" to safeRole,
+                    "isResolved" to thread.isResolved,
+                    "timestampMs" to thread.timestampMs.coerceAtLeast(0L),
+                    "createdAt" to FieldValue.serverTimestamp(),
+                    "updatedAt" to FieldValue.serverTimestamp()
+                )
+                docRef.set(payload).await()
+            } else {
+                val updates = mapOf<String, Any>(
+                    "title" to thread.title.trim().take(300),
+                    "question" to thread.question.trim().take(5000),
+                    "moduleTag" to thread.moduleTag.trim().take(120),
+                    "isResolved" to thread.isResolved,
+                    "updatedAt" to FieldValue.serverTimestamp()
+                )
+                docRef.update(updates).await()
+            }
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.WRITE, docRef.path)
+            Result.failure(e)
+        }
+    }
+
+    suspend fun toggleDiscussionResolvedInCloud(threadId: String, isResolved: Boolean): Result<Unit> {
+        requireUserId()
+        val safeId = sanitizeFirestoreId(threadId)
+        val docRef = db.collection(COLLECTION_DISCUSSIONS).document(safeId)
+        return try {
+            docRef.update(
+                mapOf(
+                    "isResolved" to isResolved,
+                    "updatedAt" to FieldValue.serverTimestamp()
+                )
+            ).await()
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.WRITE, docRef.path)
+            Result.failure(e)
+        }
+    }
+
+    suspend fun deleteDiscussionThreadInCloud(threadId: String): Result<Unit> {
+        requireUserId()
+        val safeId = sanitizeFirestoreId(threadId)
+        val docRef = db.collection(COLLECTION_DISCUSSIONS).document(safeId)
+        return try {
+            docRef.delete().await()
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.DELETE, docRef.path)
+            Result.failure(e)
+        }
+    }
+
+    suspend fun createDiscussionReplyInCloud(reply: DiscussionReply): Result<Unit> {
+        val uid = requireUserId()
+        val safeThreadId = sanitizeFirestoreId(reply.threadId)
+        val safeReplyId = sanitizeFirestoreId(reply.id)
+        val docRef = db.collection(COLLECTION_DISCUSSIONS)
+            .document(safeThreadId)
+            .collection(COLLECTION_REPLIES)
+            .document(safeReplyId)
+        val safeRole = when (reply.authorRole) {
+            UserRole.ADMIN -> "ADMIN"
+            UserRole.TEACHER -> "TEACHER"
+            else -> "STUDENT"
+        }
+        return try {
+            val payload = mapOf<String, Any>(
+                "id" to safeReplyId,
+                "threadId" to safeThreadId,
+                "body" to reply.body.trim().take(4000),
+                "authorUid" to uid,
+                "authorName" to reply.authorName.ifBlank { "ISCEB Student" }.take(160),
+                "authorRole" to safeRole,
+                "timestampMs" to reply.timestampMs.coerceAtLeast(0L),
+                "createdAt" to FieldValue.serverTimestamp(),
+                "updatedAt" to FieldValue.serverTimestamp()
+            )
+            docRef.set(payload).await()
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.WRITE, docRef.path)
+            Result.failure(e)
+        }
+    }
+
+    suspend fun deleteDiscussionReplyInCloud(threadId: String, replyId: String): Result<Unit> {
+        requireUserId()
+        val safeThreadId = sanitizeFirestoreId(threadId)
+        val safeReplyId = sanitizeFirestoreId(replyId)
+        val docRef = db.collection(COLLECTION_DISCUSSIONS)
+            .document(safeThreadId)
+            .collection(COLLECTION_REPLIES)
+            .document(safeReplyId)
+        return try {
+            docRef.delete().await()
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.DELETE, docRef.path)
+            Result.failure(e)
+        }
     }
 
     suspend fun appendAuditLog(entry: AuditLogEntry): Result<Unit> {
@@ -1535,6 +1686,54 @@ class CloudSyncRepository(
         )
     }
 
+    private fun docToDiscussionThread(doc: DocumentSnapshot): DiscussionThread? {
+        val id = doc.getString("id") ?: doc.id
+        val title = doc.getString("title")?.trim().orEmpty()
+        val question = doc.getString("question")?.trim().orEmpty()
+        if (title.isBlank() || question.isBlank()) return null
+        val role = try {
+            UserRole.valueOf(doc.getString("authorRole") ?: UserRole.STUDENT.name)
+        } catch (_: Exception) {
+            UserRole.STUDENT
+        }
+        val ts = doc.getLong("timestampMs") ?: 0L
+        val updatedTs = doc.getTimestamp("updatedAt")?.toDate()?.time ?: ts
+        return DiscussionThread(
+            id = id,
+            title = title,
+            question = question,
+            moduleTag = doc.getString("moduleTag") ?: "General SCM",
+            authorUid = doc.getString("authorUid") ?: "",
+            authorName = doc.getString("authorName") ?: "ISCEB Student",
+            authorRole = role,
+            isResolved = doc.getBoolean("isResolved") ?: false,
+            timestampMs = ts,
+            updatedAtMs = maxOf(ts, updatedTs),
+            replies = emptyList()
+        )
+    }
+
+    private fun docToDiscussionReply(doc: DocumentSnapshot): DiscussionReply? {
+        val id = doc.getString("id") ?: doc.id
+        val threadId = doc.getString("threadId") ?: return null
+        val body = doc.getString("body")?.trim().orEmpty()
+        if (body.isBlank()) return null
+        val role = try {
+            UserRole.valueOf(doc.getString("authorRole") ?: UserRole.STUDENT.name)
+        } catch (_: Exception) {
+            UserRole.STUDENT
+        }
+        return DiscussionReply(
+            id = id,
+            threadId = threadId,
+            body = body,
+            authorUid = doc.getString("authorUid") ?: "",
+            authorName = doc.getString("authorName") ?: "ISCEB Student",
+            authorRole = role,
+            timestampMs = doc.getLong("timestampMs") ?: 0L
+        )
+    }
+
     private fun sanitizeFirestoreId(raw: String): String {
         val cleaned = raw.replace(Regex("[^a-zA-Z0-9_\\-]"), "_")
         return cleaned.ifBlank { "id_${System.currentTimeMillis()}" }.take(128)
@@ -1551,6 +1750,8 @@ class CloudSyncRepository(
         const val COLLECTION_MANIFESTS = "curriculum_manifests"
         const val COLLECTION_CATALOGS = "curriculum_catalogs"
         const val COLLECTION_LESSON_FILES = "lesson_files"
+        const val COLLECTION_DISCUSSIONS = "discussions"
+        const val COLLECTION_REPLIES = "replies"
         const val LIVE_DOC_ID = "live"
         const val MAX_CLOUD_FILE_BYTES = 18L * 1024L * 1024L // 18 MB (48 chunks * 400KB raw <= 50 chunks & 600KB Base64 limit)
         const val CHUNK_RAW_BYTES = 400_000

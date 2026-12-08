@@ -371,6 +371,64 @@
         "createdAt",
         "updatedAt"
       ]
+    },
+    "DiscussionThread": {
+      "title": "DiscussionThread",
+      "description": "Open student/teacher/admin Q&A question thread in the ISCEB Discussion Box",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string" },
+        "title": { "type": "string" },
+        "question": { "type": "string" },
+        "moduleTag": { "type": "string" },
+        "authorUid": { "type": "string" },
+        "authorName": { "type": "string" },
+        "authorRole": { "type": "string", "enum": ["STUDENT", "TEACHER", "ADMIN"] },
+        "isResolved": { "type": "boolean" },
+        "timestampMs": { "type": "integer" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "id",
+        "title",
+        "question",
+        "moduleTag",
+        "authorUid",
+        "authorName",
+        "authorRole",
+        "isResolved",
+        "timestampMs",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "DiscussionReply": {
+      "title": "DiscussionReply",
+      "description": "Open answer or follow-up comment posted by any registered student, teacher, or admin on a DiscussionThread",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string" },
+        "threadId": { "type": "string" },
+        "body": { "type": "string" },
+        "authorUid": { "type": "string" },
+        "authorName": { "type": "string" },
+        "authorRole": { "type": "string", "enum": ["STUDENT", "TEACHER", "ADMIN"] },
+        "timestampMs": { "type": "integer" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "id",
+        "threadId",
+        "body",
+        "authorUid",
+        "authorName",
+        "authorRole",
+        "timestampMs",
+        "createdAt",
+        "updatedAt"
+      ]
     }
   },
   "firestore": {
@@ -421,6 +479,14 @@
     "/lesson_files/{chunkId}": {
       "schema": { "$ref": "#/entities/LessonFileChunk" },
       "description": "Chunked class PDF/media attachments synced across devices"
+    },
+    "/discussions/{threadId}": {
+      "schema": { "$ref": "#/entities/DiscussionThread" },
+      "description": "Open community Q&A threads created by registered students, teachers, or admins"
+    },
+    "/discussions/{threadId}/replies/{replyId}": {
+      "schema": { "$ref": "#/entities/DiscussionReply" },
+      "description": "Replies/answers contributed by any registered student, teacher, or admin"
     },
     "/admins/{userId}": {
       "schema": { "$ref": "#/entities/AdminRegistry" },

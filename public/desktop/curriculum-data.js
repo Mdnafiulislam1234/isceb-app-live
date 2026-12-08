@@ -607,6 +607,93 @@ export function normalizeNotices(raw) {
   return normalized;
 }
 
+export const DEFAULT_DISCUSSIONS = [
+  {
+    id: "thread-isceb-welcome",
+    title: "Welcome to the Open ISCEB Student Discussion Box — Ask & Answer Peers",
+    question:
+      "Did not understand a concept from class, assignment, or exam preparation? Post your question here so fellow PGD students, teachers, and ISCEB mentors can explain and discuss solutions together.",
+    moduleTag: "General SCM",
+    authorUid: "isceb-founder-seed",
+    authorName: "ISCEB Academic Forum",
+    authorRole: "ADMIN",
+    isResolved: false,
+    timestampMs: 1765000100000,
+    updatedAtMs: 1765000100000,
+    replies: [
+      {
+        id: "reply-isceb-welcome-1",
+        threadId: "thread-isceb-welcome",
+        body: "All registered students can ask questions and reply to help each other at any time. Select a module tag or post an answer to help a classmate.",
+        authorUid: "isceb-dev-seed",
+        authorName: "ISCEB Peer Support",
+        authorRole: "TEACHER",
+        timestampMs: 1765000160000
+      }
+    ]
+  }
+];
+
+const VALID_DISCUSSION_ROLES = new Set(["STUDENT", "TEACHER", "ADMIN"]);
+
+export function normalizeDiscussions(raw) {
+  if (!Array.isArray(raw)) {
+    return structuredClone(DEFAULT_DISCUSSIONS);
+  }
+  const normalized = raw
+    .filter((item) => item && typeof item === "object")
+    .map((item, idx) => {
+      const title = String(item.title || "").trim();
+      const question = String(item.question || "").trim();
+      if (!title || !question) return null;
+      const id = String(item.id || `thread-${idx}-${Date.now()}`);
+      const rawRole = String(item.authorRole || "STUDENT").toUpperCase();
+      const authorRole = VALID_DISCUSSION_ROLES.has(rawRole) ? rawRole : "STUDENT";
+      const timestampMs = Number(item.timestampMs || Date.now());
+      const repliesRaw = Array.isArray(item.replies) ? item.replies : [];
+      const replies = repliesRaw
+        .filter((r) => r && typeof r === "object" && String(r.body || "").trim().length > 0)
+        .map((r, rIdx) => {
+          const rRole = String(r.authorRole || "STUDENT").toUpperCase();
+          return {
+            id: String(r.id || `reply-${idx}-${rIdx}-${Date.now()}`),
+            threadId: String(r.threadId || id),
+            body: String(r.body || "").trim(),
+            authorUid: String(r.authorUid || ""),
+            authorName: String(r.authorName || "ISCEB Student").trim() || "ISCEB Student",
+            authorRole: VALID_DISCUSSION_ROLES.has(rRole) ? rRole : "STUDENT",
+            timestampMs: Number(r.timestampMs || timestampMs)
+          };
+        })
+        .sort((a, b) => a.timestampMs - b.timestampMs);
+
+      const latestReplyTs = replies.length ? replies[replies.length - 1].timestampMs : timestampMs;
+      const updatedAtMs = Math.max(Number(item.updatedAtMs || timestampMs), latestReplyTs);
+
+      return {
+        id,
+        title,
+        question,
+        moduleTag: String(item.moduleTag || "General SCM").trim() || "General SCM",
+        authorUid: String(item.authorUid || ""),
+        authorName: String(item.authorName || "ISCEB Student").trim() || "ISCEB Student",
+        authorRole,
+        isResolved: Boolean(item.isResolved),
+        timestampMs,
+        updatedAtMs,
+        replies
+      };
+    })
+    .filter(Boolean);
+
+  normalized.sort((a, b) => {
+    if (Boolean(a.isResolved) !== Boolean(b.isResolved)) return a.isResolved ? 1 : -1;
+    if (b.updatedAtMs !== a.updatedAtMs) return b.updatedAtMs - a.updatedAtMs;
+    return b.timestampMs - a.timestampMs;
+  });
+  return normalized;
+}
+
 /**
  * Validates and constructs strict Firestore payloads that comply with firestore.rules
  * so PC/Desktop Admin updates sync 1:1 with Android ISCEB phones.
@@ -1500,6 +1587,63 @@ export function evaluateCertificateEligibility({
     missingRequirements
   };
 }
+
+export function buildFirestoreDiscussionThreadPayload({
+  id,
+  title,
+  question,
+  moduleTag = "General SCM",
+  authorUid,
+  authorName,
+  authorRole = "STUDENT",
+  isResolved = false,
+  timestampMs = Date.now(),
+  serverTimestampToken = null
+}) {
+  const safeRole = VALID_DISCUSSION_ROLES.has(String(authorRole || "").toUpperCase())
+    ? String(authorRole).toUpperCase()
+    : "STUDENT";
+  return {
+    id: String(id || "").slice(0, 128),
+    title: String(title || "").trim().slice(0, 300),
+    question: String(question || "").trim().slice(0, 5000),
+    moduleTag: (String(moduleTag || "General SCM").trim() || "General SCM").slice(0, 120),
+    authorUid: String(authorUid || "").slice(0, 128),
+    authorName: (String(authorName || "ISCEB Student").trim() || "ISCEB Student").slice(0, 160),
+    authorRole: safeRole,
+    isResolved: Boolean(isResolved),
+    timestampMs: Math.max(0, Number(timestampMs || Date.now())),
+    createdAt: serverTimestampToken,
+    updatedAt: serverTimestampToken
+  };
+}
+
+export function buildFirestoreDiscussionReplyPayload({
+  id,
+  threadId,
+  body,
+  authorUid,
+  authorName,
+  authorRole = "STUDENT",
+  timestampMs = Date.now(),
+  serverTimestampToken = null
+}) {
+  const safeRole = VALID_DISCUSSION_ROLES.has(String(authorRole || "").toUpperCase())
+    ? String(authorRole).toUpperCase()
+    : "STUDENT";
+  return {
+    id: String(id || "").slice(0, 128),
+    threadId: String(threadId || "").slice(0, 128),
+    body: String(body || "").trim().slice(0, 4000),
+    authorUid: String(authorUid || "").slice(0, 128),
+    authorName: (String(authorName || "ISCEB Student").trim() || "ISCEB Student").slice(0, 160),
+    authorRole: safeRole,
+    timestampMs: Math.max(0, Number(timestampMs || Date.now())),
+    createdAt: serverTimestampToken,
+    updatedAt: serverTimestampToken
+  };
+}
+
 
 
 

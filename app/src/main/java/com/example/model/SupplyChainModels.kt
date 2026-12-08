@@ -549,3 +549,28 @@ data class NoticeItem(
     val attachment: LessonMedia? = null
 )
 
+data class DiscussionReply(
+    val id: String = "reply-${System.currentTimeMillis()}-${UUID.randomUUID().toString().take(4)}",
+    val threadId: String,
+    val body: String,
+    val authorUid: String,
+    val authorName: String,
+    val authorRole: UserRole = UserRole.STUDENT,
+    val timestampMs: Long = System.currentTimeMillis()
+)
+
+data class DiscussionThread(
+    val id: String = "thread-${System.currentTimeMillis()}-${UUID.randomUUID().toString().take(4)}",
+    val title: String,
+    val question: String,
+    val moduleTag: String = "General SCM",
+    val authorUid: String,
+    val authorName: String,
+    val authorRole: UserRole = UserRole.STUDENT,
+    val isResolved: Boolean = false,
+    val timestampMs: Long = System.currentTimeMillis(),
+    val updatedAtMs: Long = timestampMs,
+    val replies: List<DiscussionReply> = emptyList()
+)
+
+

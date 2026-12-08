@@ -95,6 +95,7 @@ import com.example.ui.screens.AddEditMemberDialog
 import com.example.ui.screens.AdminPanelScreen
 import com.example.ui.screens.ClassDetailScreen
 import com.example.ui.screens.DeveloperProfileScreen
+import com.example.ui.screens.DiscussionBoxScreen
 import com.example.ui.screens.FounderProfileScreen
 import com.example.ui.screens.HomeScreen
 import com.example.ui.screens.MemberDetailScreen
@@ -207,6 +208,7 @@ fun MainAppContent(viewModel: SupplyChainViewModel) {
     val founderProfile by viewModel.founderProfile.collectAsStateWithLifecycle()
     val iscebMembers by viewModel.iscebMembers.collectAsStateWithLifecycle()
     val notices by viewModel.notices.collectAsStateWithLifecycle()
+    val discussions by viewModel.discussions.collectAsStateWithLifecycle()
     val showAddMemberDialog by viewModel.showAddMemberDialog.collectAsStateWithLifecycle()
     val editingMember by viewModel.editingMember.collectAsStateWithLifecycle()
     val adminSummaries by viewModel.adminSummaries.collectAsStateWithLifecycle()
@@ -414,6 +416,7 @@ fun MainAppContent(viewModel: SupplyChainViewModel) {
                                 examCount = moduleExams.size,
                                 assignmentCount = moduleAssignments.size,
                                 noticeCount = notices.size,
+                                discussionCount = discussions.size,
                                 certificateStatusLabel = workspaceCertLabel,
                                 membersCount = iscebMembers.size,
                                 curriculumVersionTag = publishManifest.versionTag.ifBlank { "v1.6.0" },
@@ -427,6 +430,10 @@ fun MainAppContent(viewModel: SupplyChainViewModel) {
                                 onOpenNoticeBoard = {
                                     scope.launch { drawerState.close() }
                                     viewModel.navigateTo(Screen.NoticeBoard)
+                                },
+                                onOpenDiscussionBox = {
+                                    scope.launch { drawerState.close() }
+                                    viewModel.navigateTo(Screen.DiscussionBox)
                                 },
                                 onOpenAdminGovernance = {
                                     scope.launch { drawerState.close() }
@@ -507,6 +514,7 @@ fun MainAppContent(viewModel: SupplyChainViewModel) {
                             examCount = moduleExams.size,
                             assignmentCount = moduleAssignments.size,
                             noticeCount = notices.size,
+                            discussionCount = discussions.size,
                             certificateStatusLabel = workspaceCertLabel,
                             membersCount = iscebMembers.size,
                             curriculumVersionTag = publishManifest.versionTag.ifBlank { "v1.6.0" },
@@ -515,6 +523,7 @@ fun MainAppContent(viewModel: SupplyChainViewModel) {
                             isCloudSynced = cloudAuthUser != null,
                             onOpenExamsAndAssignments = { showExamsAssignmentsHub = true },
                             onOpenNoticeBoard = { viewModel.navigateTo(Screen.NoticeBoard) },
+                            onOpenDiscussionBox = { viewModel.navigateTo(Screen.DiscussionBox) },
                             onOpenAdminGovernance = handleOpenAdminGovernance,
                             onCheckAppUpdateClick = { viewModel.checkForUpdates(silentOnError = false) },
                             onOpenApkPortalClick = { showPhoneInstallDialog = true }
@@ -582,11 +591,13 @@ fun MainAppContent(viewModel: SupplyChainViewModel) {
                                 examCount = moduleExams.size,
                                 assignmentCount = moduleAssignments.size,
                                 noticeCount = notices.size,
+                                discussionCount = discussions.size,
                                 certificateStatusLabel = workspaceCertLabel,
                                 showInlineWorkspaceCard = !isDesktopLayout,
                                 onNavigateTab = { tab -> viewModel.setTab(tab) },
                                 onOpenExamsAndAssignments = { showExamsAssignmentsHub = true },
                                 onOpenNoticeBoard = { viewModel.navigateTo(Screen.NoticeBoard) },
+                                onOpenDiscussionBox = { viewModel.navigateTo(Screen.DiscussionBox) },
                                 onOpenAdminGovernance = handleOpenAdminGovernance
                             )
                         }
@@ -1060,6 +1071,39 @@ fun MainAppContent(viewModel: SupplyChainViewModel) {
                             pendingDownloadMedia = media
                             exportDocumentLauncher.launch(media.fileName)
                         }
+                    )
+                }
+
+                is Screen.DiscussionBox -> {
+                    DiscussionBoxScreen(
+                        discussions = discussions,
+                        modules = modules,
+                        currentUser = currentUser,
+                        cloudUserUid = cloudAuthUser?.uid,
+                        isAdmin = isAdmin,
+                        isTeacher = isTeacher,
+                        onBack = { viewModel.handleBack() },
+                        onGoToProfileRegister = {
+                            viewModel.setTab(NavTab.PROFILE)
+                        },
+                        onAskQuestion = { title, question, moduleTag, onDone ->
+                            viewModel.askDiscussionQuestion(
+                                title = title,
+                                question = question,
+                                moduleTag = moduleTag,
+                                onComplete = onDone
+                            )
+                        },
+                        onPostReply = { threadId, body, onDone ->
+                            viewModel.replyToDiscussion(
+                                threadId = threadId,
+                                replyText = body,
+                                onComplete = onDone
+                            )
+                        },
+                        onToggleResolved = { threadId -> viewModel.toggleDiscussionResolved(threadId) },
+                        onDeleteThread = { threadId -> viewModel.deleteDiscussionThread(threadId) },
+                        onDeleteReply = { threadId, replyId -> viewModel.deleteDiscussionReply(threadId, replyId) }
                     )
                 }
             }

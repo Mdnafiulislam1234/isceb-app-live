@@ -512,3 +512,114 @@ test("Lesson file chunks: Admin & active Teacher upload chunks; student read by 
   await assertFails(aliceDb.collection("lesson_files").doc(chunkId).delete());
   await assertFails(unauthDb.collection("lesson_files").doc(chunkId).get());
 });
+
+test("Discussion Box: any signed-in student can ask questions and reply to peers; ownership & role spoofing enforced", async () => {
+  const adminDb = testEnv
+    .authenticatedContext(ADMIN_UID, {
+      email: "www.mdnafiulislam@gmail.com",
+      email_verified: true,
+    })
+    .firestore();
+  const aliceDb = testEnv
+    .authenticatedContext(ALICE_UID, { email: "alice@test.com", email_verified: true })
+    .firestore();
+  const bobDb = testEnv
+    .authenticatedContext(BOB_UID, { email: "bob@test.com", email_verified: true })
+    .firestore();
+  const unauthDb = testEnv.unauthenticatedContext().firestore();
+
+  const threadPayload = {
+    id: "thread-scm-1",
+    title: "How is safety stock calculated with variable lead time?",
+    question: "Could someone explain the standard deviation formula when both demand and lead time vary?",
+    moduleTag: "Module 3",
+    authorUid: ALICE_UID,
+    authorName: "Alice Rahman",
+    authorRole: "STUDENT",
+    isResolved: false,
+    timestampMs: 1763301000000,
+    createdAt: FIXED_PAST_TIME,
+    updatedAt: nowPast(),
+  };
+
+  // Unauthenticated access denied
+  await assertFails(unauthDb.collection("discussions").doc("thread-scm-1").set(threadPayload));
+  await assertFails(unauthDb.collection("discussions").get());
+
+  // Student cannot spoof ADMIN role when creating question
+  await assertFails(
+    aliceDb.collection("discussions").doc("thread-spoof").set({
+      ...threadPayload,
+      id: "thread-spoof",
+      authorRole: "ADMIN",
+    })
+  );
+
+  // Alice creates a question thread -> succeeds
+  await assertSucceeds(aliceDb.collection("discussions").doc("thread-scm-1").set(threadPayload));
+
+  // Bob reads discussions and replies to Alice's question -> succeeds
+  await assertSucceeds(bobDb.collection("discussions").get());
+  await assertSucceeds(
+    bobDb
+      .collection("discussions")
+      .doc("thread-scm-1")
+      .collection("replies")
+      .doc("reply-bob-1")
+      .set({
+        id: "reply-bob-1",
+        threadId: "thread-scm-1",
+        body: "Use Z * sqrt(L * sigma_d^2 + d_bar^2 * sigma_L^2) as shown in Lecture 14.",
+        authorUid: BOB_UID,
+        authorName: "Bob Hasan",
+        authorRole: "STUDENT",
+        timestampMs: 1763301100000,
+        createdAt: FIXED_PAST_TIME,
+        updatedAt: nowPast(),
+      })
+  );
+
+  // Alice reads collectionGroup replies -> succeeds
+  await assertSucceeds(aliceDb.collectionGroup("replies").get());
+
+  // Bob CANNOT edit or delete Alice's thread, nor spoof Alice's UID on a reply
+  await assertFails(
+    bobDb.collection("discussions").doc("thread-scm-1").update({
+      question: "Tampered question",
+      updatedAt: nowPast(),
+    })
+  );
+  await assertFails(bobDb.collection("discussions").doc("thread-scm-1").delete());
+  await assertFails(
+    bobDb
+      .collection("discussions")
+      .doc("thread-scm-1")
+      .collection("replies")
+      .doc("reply-spoof")
+      .set({
+        id: "reply-spoof",
+        threadId: "thread-scm-1",
+        body: "Impersonating Alice",
+        authorUid: ALICE_UID,
+        authorName: "Alice Rahman",
+        authorRole: "STUDENT",
+        timestampMs: 1763301200000,
+        createdAt: FIXED_PAST_TIME,
+        updatedAt: nowPast(),
+      })
+  );
+
+  // Alice can mark her own thread resolved -> succeeds
+  await assertSucceeds(
+    aliceDb.collection("discussions").doc("thread-scm-1").update({
+      isResolved: true,
+      updatedAt: nowPast(),
+    })
+  );
+
+  // Admin can moderate/delete Bob's reply if needed -> succeeds
+  await assertSucceeds(
+    adminDb.collection("discussions").doc("thread-scm-1").collection("replies").doc("reply-bob-1").delete()
+  );
+});
+

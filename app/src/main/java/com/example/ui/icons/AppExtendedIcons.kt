@@ -2002,3 +2002,46 @@ val Icons.Filled.WorkOutline: ImageVector
             close()
         }
     }.also { _workOutline = it }
+
+private var _forum: ImageVector? = null
+val Icons.Filled.Forum: ImageVector
+    get() = _forum ?: materialIcon(name = "Filled.Forum") {
+        materialPath {
+            moveTo(21.0f, 6.0f)
+            horizontalLineToRelative(-2.0f)
+            verticalLineToRelative(9.0f)
+            horizontalLineTo(6.0f)
+            verticalLineToRelative(2.0f)
+            curveToRelative(0.0f, 0.55f, 0.45f, 1.0f, 1.0f, 1.0f)
+            horizontalLineToRelative(11.0f)
+            lineToRelative(4.0f, 4.0f)
+            verticalLineTo(7.0f)
+            curveToRelative(0.0f, -0.55f, -0.45f, -1.0f, -1.0f, -1.0f)
+            close()
+            moveTo(17.0f, 12.0f)
+            verticalLineTo(3.0f)
+            curveToRelative(0.0f, -0.55f, -0.45f, -1.0f, -1.0f, -1.0f)
+            horizontalLineTo(3.0f)
+            curveToRelative(-0.55f, 0.0f, -1.0f, 0.45f, -1.0f, 1.0f)
+            verticalLineToRelative(14.0f)
+            lineToRelative(4.0f, -4.0f)
+            horizontalLineToRelative(10.0f)
+            curveToRelative(0.55f, 0.0f, 1.0f, -0.45f, 1.0f, -1.0f)
+            close()
+        }
+    }.also { _forum = it }
+
+private var _sendIcon: ImageVector? = null
+val Icons.Filled.Send: ImageVector
+    get() = _sendIcon ?: materialIcon(name = "Filled.Send") {
+        materialPath {
+            moveTo(2.01f, 21.0f)
+            lineTo(23.0f, 12.0f)
+            lineTo(2.01f, 3.0f)
+            lineTo(2.0f, 10.0f)
+            lineToRelative(15.0f, 2.0f)
+            lineToRelative(-15.0f, 2.0f)
+            close()
+        }
+    }.also { _sendIcon = it }
+

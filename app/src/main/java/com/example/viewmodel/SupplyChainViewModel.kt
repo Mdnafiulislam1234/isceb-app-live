@@ -34,6 +34,8 @@ import com.example.model.CourseModule
 import com.example.model.CoursePart
 import com.example.model.CurriculumPublishManifest
 import com.example.model.DeveloperProfile
+import com.example.model.DiscussionReply
+import com.example.model.DiscussionThread
 import com.example.model.ExamAttempt
 import com.example.model.FounderProfile
 import com.example.model.IscebMember
@@ -86,6 +88,7 @@ sealed class Screen {
     object TeacherPanel : Screen()
     object AdminPanel : Screen()
     object NoticeBoard : Screen()
+    object DiscussionBox : Screen()
 }
 
 enum class NavTab {
@@ -126,6 +129,7 @@ class SupplyChainViewModel(application: Application) : AndroidViewModel(applicat
     val founderProfile: StateFlow<FounderProfile> = repository.founderProfile
     val iscebMembers: StateFlow<List<IscebMember>> = repository.iscebMembers
     val notices: StateFlow<List<NoticeItem>> = repository.notices
+    val discussions: StateFlow<List<DiscussionThread>> = repository.discussions
     val modules: StateFlow<List<CourseModule>> = repository.modules
     val classes: StateFlow<List<CourseClass>> = repository.classes
     val progress: StateFlow<UserProgress> = repository.progress
@@ -496,6 +500,25 @@ class SupplyChainViewModel(application: Application) : AndroidViewModel(applicat
                 cloudRepo.observeUserCertificates(uid)
                     .catch { if (it is CancellationException) throw it }
                     .collect { remote -> if (remote.isNotEmpty()) repository.mergeCloudCertificates(remote) }
+            }
+
+            launch {
+                combine(
+                    cloudRepo.observeDiscussions().catch {
+                        if (it is CancellationException) throw it
+                        emit(emptyList())
+                    },
+                    cloudRepo.observeDiscussionReplies().catch {
+                        if (it is CancellationException) throw it
+                        emit(emptyList())
+                    }
+                ) { threads, replies -> threads to replies }
+                    .catch { if (it is CancellationException) throw it }
+                    .collect { (threads, replies) ->
+                        if (threads.isNotEmpty() || replies.isNotEmpty()) {
+                            repository.mergeCloudDiscussions(threads, replies)
+                        }
+                    }
             }
 
             if (isAdminLoggedIn.value || currentUser.value.role == UserRole.TEACHER) {
@@ -2733,6 +2756,187 @@ class SupplyChainViewModel(application: Application) : AndroidViewModel(applicat
         repository.togglePinNotice(noticeId)
         autoPublishCatalogIfCloudAdmin("Updated pinned notice status")
         showNotification("Notice pin status updated.")
+    }
+
+    fun askDiscussionQuestion(
+        title: String,
+        question: String,
+        moduleTag: String = "General SCM",
+        onComplete: ((Boolean) -> Unit)? = null
+    ) {
+        val user = currentUser.value
+        val cloudUid = cloudAuthUser.value?.uid
+        val isGuest = user.id == "guest-unauthenticated" && cloudUid == null && !isAdminLoggedIn.value
+        if (isGuest) {
+            showNotification("Please sign in or register as a student first to post a question.", isError = true)
+            onComplete?.invoke(false)
+            return
+        }
+        val cleanTitle = title.trim()
+        val cleanQuestion = question.trim()
+        if (cleanTitle.isBlank() || cleanQuestion.isBlank()) {
+            showNotification("Please enter both a question headline and details.", isError = true)
+            onComplete?.invoke(false)
+            return
+        }
+        val effectiveRole = when {
+            isAdminLoggedIn.value -> UserRole.ADMIN
+            user.role == UserRole.TEACHER -> UserRole.TEACHER
+            else -> UserRole.STUDENT
+        }
+        val authorName = user.fullName.ifBlank { cloudAuthUser.value?.displayName ?: "ISCEB Student" }
+        val authorUid = cloudUid ?: user.id
+        val now = System.currentTimeMillis()
+        val thread = DiscussionThread(
+            id = "thread-$now-${java.util.UUID.randomUUID().toString().take(4)}",
+            title = cleanTitle.take(300),
+            question = cleanQuestion.take(5000),
+            moduleTag = moduleTag.trim().ifBlank { "General SCM" }.take(120),
+            authorUid = authorUid,
+            authorName = authorName.take(160),
+            authorRole = effectiveRole,
+            isResolved = false,
+            timestampMs = now,
+            updatedAtMs = now,
+            replies = emptyList()
+        )
+        repository.upsertDiscussionThread(thread)
+
+        val cloudRepo = cloudSyncRepository
+        if (cloudRepo != null && cloudUid != null) {
+            viewModelScope.launch {
+                val res = cloudRepo.createOrUpdateDiscussionThread(thread, isCreate = true)
+                if (res.isSuccess) {
+                    showNotification("Question posted to ISCEB Discussion Box.")
+                } else {
+                    showNotification("Saved locally; connect internet to sync your question.")
+                }
+                onComplete?.invoke(true)
+            }
+        } else {
+            showNotification("Question posted to Discussion Box.")
+            onComplete?.invoke(true)
+        }
+    }
+
+    fun replyToDiscussion(
+        threadId: String,
+        replyText: String,
+        onComplete: ((Boolean) -> Unit)? = null
+    ) {
+        val user = currentUser.value
+        val cloudUid = cloudAuthUser.value?.uid
+        val isGuest = user.id == "guest-unauthenticated" && cloudUid == null && !isAdminLoggedIn.value
+        if (isGuest) {
+            showNotification("Please sign in or register as a student first to reply.", isError = true)
+            onComplete?.invoke(false)
+            return
+        }
+        val cleanBody = replyText.trim()
+        if (cleanBody.isBlank()) {
+            showNotification("Please write your answer or reply first.", isError = true)
+            onComplete?.invoke(false)
+            return
+        }
+        val effectiveRole = when {
+            isAdminLoggedIn.value -> UserRole.ADMIN
+            user.role == UserRole.TEACHER -> UserRole.TEACHER
+            else -> UserRole.STUDENT
+        }
+        val authorName = user.fullName.ifBlank { cloudAuthUser.value?.displayName ?: "ISCEB Student" }
+        val authorUid = cloudUid ?: user.id
+        val now = System.currentTimeMillis()
+        val reply = DiscussionReply(
+            id = "reply-$now-${java.util.UUID.randomUUID().toString().take(4)}",
+            threadId = threadId,
+            body = cleanBody.take(4000),
+            authorUid = authorUid,
+            authorName = authorName.take(160),
+            authorRole = effectiveRole,
+            timestampMs = now
+        )
+        repository.addDiscussionReply(reply)
+
+        val cloudRepo = cloudSyncRepository
+        if (cloudRepo != null && cloudUid != null) {
+            viewModelScope.launch {
+                val res = cloudRepo.createDiscussionReplyInCloud(reply)
+                if (res.isSuccess) {
+                    showNotification("Answer posted to discussion.")
+                } else {
+                    showNotification("Answer saved locally; sync when online.")
+                }
+                onComplete?.invoke(true)
+            }
+        } else {
+            showNotification("Answer posted to discussion.")
+            onComplete?.invoke(true)
+        }
+    }
+
+    fun toggleDiscussionResolved(threadId: String) {
+        val thread = discussions.value.find { it.id == threadId } ?: return
+        val currentUid = cloudAuthUser.value?.uid ?: currentUser.value.id
+        val canToggle = isAdminLoggedIn.value ||
+            isTeacher.value ||
+            thread.authorUid == currentUid ||
+            thread.authorUid == currentUser.value.id
+        if (!canToggle) {
+            showNotification("Only the question author, Teacher, or Admin can mark this resolved.", isError = true)
+            return
+        }
+        val nextResolved = !thread.isResolved
+        repository.toggleDiscussionResolved(threadId, nextResolved)
+        val cloudRepo = cloudSyncRepository
+        if (cloudRepo != null && cloudAuthUser.value != null && !thread.id.startsWith("thread-isceb-welcome")) {
+            viewModelScope.launch {
+                cloudRepo.toggleDiscussionResolvedInCloud(threadId, nextResolved)
+            }
+        }
+        showNotification(if (nextResolved) "Marked discussion as answered." else "Re-opened discussion.")
+    }
+
+    fun deleteDiscussionThread(threadId: String) {
+        val thread = discussions.value.find { it.id == threadId } ?: return
+        val currentUid = cloudAuthUser.value?.uid ?: currentUser.value.id
+        val canDelete = isAdminLoggedIn.value ||
+            isTeacher.value ||
+            thread.authorUid == currentUid ||
+            thread.authorUid == currentUser.value.id
+        if (!canDelete) {
+            showNotification("You can only delete your own questions.", isError = true)
+            return
+        }
+        repository.deleteDiscussionThread(threadId)
+        val cloudRepo = cloudSyncRepository
+        if (cloudRepo != null && cloudAuthUser.value != null) {
+            viewModelScope.launch {
+                cloudRepo.deleteDiscussionThreadInCloud(threadId)
+            }
+        }
+        showNotification("Discussion question removed.")
+    }
+
+    fun deleteDiscussionReply(threadId: String, replyId: String) {
+        val thread = discussions.value.find { it.id == threadId } ?: return
+        val reply = thread.replies.find { it.id == replyId } ?: return
+        val currentUid = cloudAuthUser.value?.uid ?: currentUser.value.id
+        val canDelete = isAdminLoggedIn.value ||
+            isTeacher.value ||
+            reply.authorUid == currentUid ||
+            reply.authorUid == currentUser.value.id
+        if (!canDelete) {
+            showNotification("You can only delete your own answers.", isError = true)
+            return
+        }
+        repository.deleteDiscussionReply(threadId, replyId)
+        val cloudRepo = cloudSyncRepository
+        if (cloudRepo != null && cloudAuthUser.value != null) {
+            viewModelScope.launch {
+                cloudRepo.deleteDiscussionReplyInCloud(threadId, replyId)
+            }
+        }
+        showNotification("Reply removed.")
     }
 
     private suspend fun autoPublishCatalogNow(changeSummary: String): Result<Unit> {

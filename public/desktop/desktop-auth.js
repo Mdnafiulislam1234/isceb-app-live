@@ -44,6 +44,11 @@ export function validateDesktopPasswordStrength(password, adminId) {
     "nafiul",
     "nahin",
     "01715282905",
+    "8801715282905",
+    "+8801715282905",
+    "01740415693",
+    "8801740415693",
+    "+8801740415693",
     "amirul.islam@isceb.org",
     "www.mdnafiulislam@gmail.com"
   ]);
@@ -147,6 +152,27 @@ function officialAdminEmail(adminId) {
   return "";
 }
 
+export function officialAdminPhoneDisplay(adminId) {
+  if (adminId === ADMIN_AMIRUL_ID) return "01715-282905";
+  if (adminId === ADMIN_NAFIUL_ID) return "01740-415693";
+  return "";
+}
+
+export function officialAdminPhoneE164(adminId) {
+  if (adminId === ADMIN_AMIRUL_ID) return "+8801715282905";
+  if (adminId === ADMIN_NAFIUL_ID) return "+8801740415693";
+  return "";
+}
+
+export function normalizePhoneToE164(rawPhone) {
+  const cleaned = String(rawPhone || "").trim().replace(/[\s\-()]/g, "");
+  if (!cleaned) return "";
+  if (cleaned.startsWith("+880") && cleaned.length === 14) return cleaned;
+  if (cleaned.startsWith("880") && cleaned.length === 13) return `+${cleaned}`;
+  if (cleaned.startsWith("01") && cleaned.length === 11) return `+88${cleaned}`;
+  return cleaned;
+}
+
 export function createDesktopAdminAuthStore({ storage = globalThis.localStorage, nowFn = () => Date.now() } = {}) {
   function readStore() {
     try {
@@ -206,6 +232,8 @@ export function createDesktopAdminAuthStore({ storage = globalThis.localStorage,
         fullName: adminDisplayName(id),
         designation: id === ADMIN_AMIRUL_ID ? "Founder of ISCEB" : "Developer of ISCEB App",
         subRole: id === ADMIN_AMIRUL_ID ? "Lead Trainer of ISCEB • Head of SCM at BRB Group" : officialAdminEmail(id),
+        mobileNumber: officialAdminPhoneDisplay(id),
+        e164Phone: officialAdminPhoneE164(id),
         configured: Boolean(rec.saltHex && rec.hashHex),
         hasActiveInvite: Boolean(rec.inviteHashHex && Number(rec.inviteExpiresAt || 0) > now),
         lockoutRemainingSeconds: lockUntil > now ? Math.ceil((lockUntil - now) / 1000) : 0
@@ -241,7 +269,7 @@ export function createDesktopAdminAuthStore({ storage = globalThis.localStorage,
     writeStore(store);
   }
 
-  async function setupInitialPassword(adminId, newPassword, confirmPassword, inviteToken = "") {
+  async function setupInitialPassword(adminId, newPassword, confirmPassword, inviteToken = "", verifiedPhoneNumber = "") {
     if (!ORDERED_ADMIN_IDS.includes(adminId)) {
       return { ok: false, error: "Unknown administrator account." };
     }
@@ -251,17 +279,30 @@ export function createDesktopAdminAuthStore({ storage = globalThis.localStorage,
     const store = readStore();
     const rec = ensureAdminRecord(store, adminId);
 
-    if (isAnyAdminConfigured()) {
+    const expectedE164 = officialAdminPhoneE164(adminId);
+    const phoneProvided = Boolean(String(verifiedPhoneNumber || "").trim());
+    const phoneVerified = phoneProvided && normalizePhoneToE164(verifiedPhoneNumber) === expectedE164;
+    if (phoneProvided && !phoneVerified) {
+      return {
+        ok: false,
+        error: `SMS OTP phone mismatch: only ${officialAdminPhoneDisplay(adminId)} is authorized for ${adminDisplayName(adminId)}.`
+      };
+    }
+
+    if (isAnyAdminConfigured() && !phoneVerified) {
       const trimmedInvite = String(inviteToken || "").trim();
       if (!trimmedInvite) {
-        return { ok: false, error: "An active admin must generate a single-use setup invite code first." };
+        return {
+          ok: false,
+          error: `Verify ${officialAdminPhoneDisplay(adminId)} via SMS OTP or enter a single-use setup invite code.`
+        };
       }
       if (!rec.inviteHashHex || !rec.inviteSaltHex || Number(rec.inviteExpiresAt || 0) <= nowFn()) {
         rec.inviteHashHex = "";
         rec.inviteSaltHex = "";
         rec.inviteExpiresAt = 0;
         writeStore(store);
-        return { ok: false, error: "Setup invite token is missing or expired. Ask an active admin to generate one." };
+        return { ok: false, error: "Setup invite token is missing or expired. Ask an active admin to generate one or verify via SMS OTP." };
       }
       const computedInvite = await pbkdf2Hex(trimmedInvite, rec.inviteSaltHex);
       if (!constantTimeEqualHex(computedInvite, rec.inviteHashHex)) {
@@ -379,21 +420,41 @@ export function createDesktopAdminAuthStore({ storage = globalThis.localStorage,
     return { ok: true, recoveryCode: nextRecovery, message: `Password updated for ${adminDisplayName(adminId)}.` };
   }
 
-  async function resetPasswordWithRecoveryOrGoogle(adminId, verifiedGoogleEmail, recoveryCode, newPassword, confirmPassword) {
+  async function resetPasswordWithRecoveryOrGoogle(
+    adminId,
+    verifiedGoogleEmail,
+    recoveryCode,
+    newPassword,
+    confirmPassword,
+    verifiedPhoneNumber = ""
+  ) {
     if (!isAdminConfigured(adminId)) {
       return { ok: false, error: "Admin account has not been set up yet." };
     }
     const store = readStore();
     const rec = ensureAdminRecord(store, adminId);
     const expectedEmail = officialAdminEmail(adminId);
+    const expectedE164 = officialAdminPhoneE164(adminId);
+    const phoneProvided = Boolean(String(verifiedPhoneNumber || "").trim());
+    const phoneOk = phoneProvided && normalizePhoneToE164(verifiedPhoneNumber) === expectedE164;
+    if (phoneProvided && !phoneOk) {
+      return {
+        ok: false,
+        error: `SMS OTP phone mismatch: only ${officialAdminPhoneDisplay(adminId)} can reset ${adminDisplayName(adminId)}'s password.`
+      };
+    }
+
     const googleOk = Boolean(verifiedGoogleEmail && expectedEmail && verifiedGoogleEmail.trim().toLowerCase() === expectedEmail.toLowerCase());
     let recoveryOk = false;
     if (recoveryCode && rec.recoverySaltHex && rec.recoveryHashHex) {
       const compRec = await pbkdf2Hex(recoveryCode.trim(), rec.recoverySaltHex);
       recoveryOk = constantTimeEqualHex(compRec, rec.recoveryHashHex);
     }
-    if (!googleOk && !recoveryOk) {
-      return { ok: false, error: `Verification required: sign in with Google (${expectedEmail}) or enter your one-time recovery key.` };
+    if (!phoneOk && !googleOk && !recoveryOk) {
+      return {
+        ok: false,
+        error: `Verification required: verify SMS OTP on ${officialAdminPhoneDisplay(adminId)}, sign in with Google (${expectedEmail}), or enter your one-time recovery key.`
+      };
     }
     if (newPassword !== confirmPassword) {
       return { ok: false, error: "New passwords do not match." };

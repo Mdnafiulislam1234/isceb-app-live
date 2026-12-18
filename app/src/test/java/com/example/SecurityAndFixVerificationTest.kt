@@ -7,6 +7,9 @@ import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsEnabled
+import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.assertTextContains
 import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasScrollAction
@@ -16,6 +19,7 @@ import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.unit.dp
@@ -40,6 +44,7 @@ import com.example.ui.screens.MyLearningScreen
 import com.example.ui.screens.ProfileScreen
 import com.example.ui.theme.MyApplicationTheme
 import com.example.util.MediaFileManager
+import com.example.viewmodel.AdminPhoneOtpUiState
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
@@ -461,6 +466,118 @@ class SecurityAndFixVerificationTest {
         assertEquals(sampleDataUrl, reloaded.photoUri)
 
         reloadedRepo.deleteMember("member-photo-test-1")
+    }
+
+    @Test
+    fun `fixed official admin phone otp allowlist authorizes setup and password format reset while blocking unlisted numbers`() {
+        val prefs = context.getSharedPreferences("test_admin_auth_prefs", Context.MODE_PRIVATE)
+        val auth = AdminAuthManager(prefs)
+
+        assertEquals("+8801715282905", AdminAuthManager.officialPhoneE164(AdminAuthManager.ADMIN_AMIRUL_ID))
+        assertEquals("+8801740415693", AdminAuthManager.officialPhoneE164(AdminAuthManager.ADMIN_NAFIUL_ID))
+        assertEquals("+8801740415693", AdminAuthManager.normalizePhoneToE164("01740-415693"))
+        assertNotNull(auth.validatePasswordStrength("01740-415693", AdminAuthManager.ADMIN_NAFIUL_ID))
+
+        val summaries = auth.getAdminSummaries()
+        assertEquals("01715-282905", summaries[0].mobileNumber)
+        assertEquals("+8801715282905", summaries[0].officialPhoneE164)
+        assertEquals("01740-415693", summaries[1].mobileNumber)
+        assertEquals("+8801740415693", summaries[1].officialPhoneE164)
+
+        // Setup Amirul with verified official phone OTP
+        val setupAmirul = auth.setupInitialPassword(
+            adminId = AdminAuthManager.ADMIN_AMIRUL_ID,
+            newPassword = "BrbExecutive#91",
+            confirmPassword = "BrbExecutive#91",
+            verifiedPhoneNumber = "+8801715282905"
+        )
+        assertTrue(setupAmirul is AdminAuthResult.Authenticated)
+
+        // Reject Nafiul setup using arbitrary/unlisted or Amirul's phone
+        val wrongPhoneSetup = auth.setupInitialPassword(
+            adminId = AdminAuthManager.ADMIN_NAFIUL_ID,
+            newPassword = "DevGuard!842",
+            confirmPassword = "DevGuard!842",
+            verifiedPhoneNumber = "+8801715282905"
+        )
+        assertTrue(wrongPhoneSetup is AdminAuthResult.Failure)
+
+        // Allow Nafiul setup via verified official fixed phone (+8801740415693) without invite code
+        val okNafiulSetup = auth.setupInitialPassword(
+            adminId = AdminAuthManager.ADMIN_NAFIUL_ID,
+            newPassword = "DevGuard!842",
+            confirmPassword = "DevGuard!842",
+            verifiedPhoneNumber = "+8801740415693"
+        )
+        assertTrue(okNafiulSetup is AdminAuthResult.Authenticated)
+
+        // Reset / format password rejects wrong number, accepts matching official phone
+        val wrongPhoneReset = auth.resetPasswordWithVerification(
+            adminId = AdminAuthManager.ADMIN_NAFIUL_ID,
+            verifiedGoogleEmail = null,
+            recoveryCode = "",
+            newPassword = "DevFormatted#99",
+            confirmPassword = "DevFormatted#99",
+            verifiedPhoneNumber = "+8801811223344"
+        )
+        assertTrue(wrongPhoneReset is AdminAuthResult.Failure)
+
+        val okPhoneReset = auth.resetPasswordWithVerification(
+            adminId = AdminAuthManager.ADMIN_NAFIUL_ID,
+            verifiedGoogleEmail = null,
+            recoveryCode = "",
+            newPassword = "DevFormatted#99",
+            confirmPassword = "DevFormatted#99",
+            verifiedPhoneNumber = "+8801740415693"
+        )
+        assertTrue(okPhoneReset is AdminAuthResult.Authenticated)
+        assertTrue(auth.authenticate(AdminAuthManager.ADMIN_NAFIUL_ID, "DevFormatted#99") is AdminAuthResult.Authenticated)
+    }
+
+    @Test
+    fun `admin login dialog displays fixed official phones and unlocks password input only after otp verification`() {
+        val summaries = repository.adminAuthManager.getAdminSummaries()
+        var currentOtpState = androidx.compose.runtime.mutableStateOf(AdminPhoneOtpUiState())
+
+        composeTestRule.setContent {
+            MyApplicationTheme {
+                AdminLoginDialog(
+                    adminSummaries = summaries,
+                    isAnyAdminConfigured = false,
+                    otpState = currentOtpState.value,
+                    onDismiss = {}
+                )
+            }
+        }
+        composeTestRule.waitForIdle()
+
+        // Default Amirul card displays locked phone 01715-282905 and keeps new password disabled until OTP verified
+        composeTestRule.onNodeWithTag("text_admin_fixed_phone")
+            .performScrollTo()
+            .assertIsDisplayed()
+            .assertTextContains("01715-282905", substring = true)
+        composeTestRule.onNodeWithTag("btn_admin_send_otp").performScrollTo().assertIsDisplayed()
+        composeTestRule.onNodeWithTag("input_admin_new_password").performScrollTo().assertIsNotEnabled()
+
+        // Switch to Nafiul card -> fixed phone updates to 01740-415693
+        composeTestRule.onNodeWithTag("card_select_admin_1").performScrollTo().performClick()
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("text_admin_fixed_phone")
+            .performScrollTo()
+            .assertIsDisplayed()
+            .assertTextContains("01740-415693", substring = true)
+        composeTestRule.onNodeWithTag("input_admin_new_password").performScrollTo().assertIsNotEnabled()
+
+        // Once Firebase SMS OTP verifies +8801740415693, Step 2 password input unlocks cleanly
+        currentOtpState.value = AdminPhoneOtpUiState(
+            targetAdminId = AdminAuthManager.ADMIN_NAFIUL_ID,
+            officialPhoneDisplay = "01740-415693",
+            officialPhoneE164 = "+8801740415693",
+            verifiedPhoneE164 = "+8801740415693"
+        )
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("badge_admin_otp_verified").performScrollTo().assertIsDisplayed()
+        composeTestRule.onNodeWithTag("input_admin_new_password").performScrollTo().assertIsEnabled()
     }
 }
 

@@ -25,7 +25,8 @@ data class AdminAuthSummary(
     val status: AdminAccountStatus,
     val hasPendingSetupInvite: Boolean,
     val failedAttempts: Int,
-    val lockoutRemainingSeconds: Long
+    val lockoutRemainingSeconds: Long,
+    val officialPhoneE164: String = ""
 )
 
 sealed class AdminAuthResult {
@@ -89,11 +90,12 @@ class AdminAuthManager(
                 additionalRole = "Lead Trainer of ISCEB",
                 organization = "Head of Supply Chain Management at BRB Group",
                 email = "amirul.islam@isceb.org",
-                mobileNumber = "01715-282905",
+                mobileNumber = officialPhoneDisplay(ADMIN_AMIRUL_ID),
                 status = if (hasCredentials(ADMIN_AMIRUL_ID)) AdminAccountStatus.ACTIVE else AdminAccountStatus.PENDING_SETUP,
                 hasPendingSetupInvite = hasActiveInviteFor(ADMIN_AMIRUL_ID),
                 failedAttempts = prefs.getInt(keyFailedAttempts(ADMIN_AMIRUL_ID), 0),
-                lockoutRemainingSeconds = remainingLockoutSeconds(ADMIN_AMIRUL_ID, now)
+                lockoutRemainingSeconds = remainingLockoutSeconds(ADMIN_AMIRUL_ID, now),
+                officialPhoneE164 = officialPhoneE164(ADMIN_AMIRUL_ID)
             ),
             AdminAuthSummary(
                 adminId = ADMIN_NAFIUL_ID,
@@ -102,11 +104,12 @@ class AdminAuthManager(
                 additionalRole = "",
                 organization = "ISCEB App Engineering",
                 email = "www.mdnafiulislam@gmail.com",
-                mobileNumber = "",
+                mobileNumber = officialPhoneDisplay(ADMIN_NAFIUL_ID),
                 status = if (hasCredentials(ADMIN_NAFIUL_ID)) AdminAccountStatus.ACTIVE else AdminAccountStatus.PENDING_SETUP,
                 hasPendingSetupInvite = hasActiveInviteFor(ADMIN_NAFIUL_ID),
                 failedAttempts = prefs.getInt(keyFailedAttempts(ADMIN_NAFIUL_ID), 0),
-                lockoutRemainingSeconds = remainingLockoutSeconds(ADMIN_NAFIUL_ID, now)
+                lockoutRemainingSeconds = remainingLockoutSeconds(ADMIN_NAFIUL_ID, now),
+                officialPhoneE164 = officialPhoneE164(ADMIN_NAFIUL_ID)
             )
         )
     }
@@ -114,14 +117,15 @@ class AdminAuthManager(
     /**
      * Completes first-time onboarding for an admin account:
      * - When NO admin exists on the device yet, either authorized admin can initialize their own strong password.
-     * - Once any admin exists, setting up the second admin requires a valid single-use invite token
-     *   issued by the already-authenticated administrator.
+     * - Once any admin exists, setting up the second admin requires EITHER a verified Firebase Phone OTP
+     *   for that admin's fixed official number OR a valid single-use invite token issued by the active admin.
      */
     fun setupInitialPassword(
         adminId: String,
         newPassword: String,
         confirmPassword: String,
-        setupInviteToken: String = ""
+        setupInviteToken: String = "",
+        verifiedPhoneNumber: String? = null
     ): AdminAuthResult {
         if (adminId !in getOrderedAdminIds()) {
             return AdminAuthResult.Failure("Unknown administrator account.")
@@ -129,17 +133,27 @@ class AdminAuthManager(
         if (hasCredentials(adminId)) {
             return AdminAuthResult.Failure("This administrator already has an active password configured.")
         }
-        if (isAnyAdminConfigured()) {
+        val expectedE164 = officialPhoneE164(adminId)
+        val phoneProvided = !verifiedPhoneNumber.isNullOrBlank()
+        val phoneVerified = phoneProvided && normalizePhoneToE164(verifiedPhoneNumber) == expectedE164
+        if (phoneProvided && !phoneVerified) {
+            return AdminAuthResult.Failure(
+                "SMS OTP phone verification did not match ${adminDisplayName(adminId)}'s official number (${officialPhoneDisplay(adminId)})."
+            )
+        }
+        if (isAnyAdminConfigured() && !phoneVerified) {
             val trimmedInvite = setupInviteToken.trim()
             if (trimmedInvite.isBlank()) {
-                return AdminAuthResult.Failure("An active admin must generate a single-use setup invite code first.")
+                return AdminAuthResult.Failure(
+                    "Verify ${officialPhoneDisplay(adminId)} via SMS OTP or enter a single-use setup invite code."
+                )
             }
             val expectedHash = prefs.getString(keyInviteHash(adminId), null)
             val saltHex = prefs.getString(keyInviteSalt(adminId), null)
             val expiresAt = prefs.getLong(keyInviteExpires(adminId), 0L)
             if (expectedHash.isNullOrBlank() || saltHex.isNullOrBlank() || expiresAt <= timeProvider()) {
                 clearInvite(adminId)
-                return AdminAuthResult.Failure("Setup invite token is missing or expired. Generate a fresh invite from an active admin.")
+                return AdminAuthResult.Failure("Setup invite token is missing or expired. Generate a fresh invite from an active admin or verify via SMS OTP.")
             }
             if (!verifySecret(trimmedInvite, saltHex, expectedHash)) {
                 return AdminAuthResult.Failure("Invalid single-use setup invite code.")
@@ -298,16 +312,18 @@ class AdminAuthManager(
     }
 
     /**
-     * Resets an admin password ONLY when verified via either:
-     * 1. Verified Firebase Google Sign-In matching that admin's registered official email, OR
-     * 2. The one-time cryptographic recovery key issued during password creation.
+     * Resets/formats an admin password ONLY when verified via one of:
+     * 1. Verified Firebase Phone Auth OTP strictly matching that admin's fixed official mobile number, OR
+     * 2. Verified Firebase Google Sign-In matching that admin's registered official email, OR
+     * 3. The one-time cryptographic recovery key issued during password creation.
      */
     fun resetPasswordWithVerification(
         adminId: String,
         verifiedGoogleEmail: String?,
         recoveryCode: String,
         newPassword: String,
-        confirmPassword: String
+        confirmPassword: String,
+        verifiedPhoneNumber: String? = null
     ): AdminAuthResult {
         if (!hasCredentials(adminId)) {
             return AdminAuthResult.Failure("This admin account has not completed initial setup yet.")
@@ -316,6 +332,14 @@ class AdminAuthManager(
             ADMIN_AMIRUL_ID -> "amirul.islam@isceb.org"
             ADMIN_NAFIUL_ID -> "www.mdnafiulislam@gmail.com"
             else -> return AdminAuthResult.Failure("Unknown admin account.")
+        }
+        val expectedE164 = officialPhoneE164(adminId)
+        val phoneProvided = !verifiedPhoneNumber.isNullOrBlank()
+        val phoneVerified = phoneProvided && normalizePhoneToE164(verifiedPhoneNumber) == expectedE164
+        if (phoneProvided && !phoneVerified) {
+            return AdminAuthResult.Failure(
+                "SMS OTP verification did not match ${adminDisplayName(adminId)}'s fixed number (${officialPhoneDisplay(adminId)})."
+            )
         }
 
         val googleVerified = !verifiedGoogleEmail.isNullOrBlank() &&
@@ -329,9 +353,9 @@ class AdminAuthManager(
             false
         }
 
-        if (!googleVerified && !recoveryVerified) {
+        if (!phoneVerified && !googleVerified && !recoveryVerified) {
             return AdminAuthResult.Failure(
-                "Verification required: sign in with Google ($officialEmail) or enter your one-time recovery key."
+                "Verification required: verify SMS OTP on ${officialPhoneDisplay(adminId)}, sign in with Google ($officialEmail), or enter your one-time recovery key."
             )
         }
         if (newPassword != confirmPassword) {
@@ -410,6 +434,11 @@ class AdminAuthManager(
             "nafiul",
             "nahin",
             "01715282905",
+            "8801715282905",
+            "+8801715282905",
+            "01740415693",
+            "8801740415693",
+            "+8801740415693",
             "amirul.islam@isceb.org",
             "www.mdnafiulislam@gmail.com"
         )
@@ -618,5 +647,29 @@ class AdminAuthManager(
         private const val KEY_DEVICE_SESSION_PEPPER = "admin_device_session_pepper"
 
         private val secureRandom = SecureRandom()
+
+        fun officialPhoneDisplay(adminId: String): String = when (adminId) {
+            ADMIN_AMIRUL_ID -> "01715-282905"
+            ADMIN_NAFIUL_ID -> "01740-415693"
+            else -> ""
+        }
+
+        fun officialPhoneE164(adminId: String): String = when (adminId) {
+            ADMIN_AMIRUL_ID -> "+8801715282905"
+            ADMIN_NAFIUL_ID -> "+8801740415693"
+            else -> ""
+        }
+
+        fun normalizePhoneToE164(rawPhone: String?): String {
+            val cleaned = rawPhone.orEmpty().trim().replace(Regex("[\\s\\-()]"), "")
+            if (cleaned.isEmpty()) return ""
+            return when {
+                cleaned.startsWith("+880") && cleaned.length == 14 -> cleaned
+                cleaned.startsWith("880") && cleaned.length == 13 -> "+$cleaned"
+                cleaned.startsWith("01") && cleaned.length == 11 -> "+88$cleaned"
+                cleaned.startsWith("+") -> cleaned
+                else -> cleaned
+            }
+        }
     }
 }

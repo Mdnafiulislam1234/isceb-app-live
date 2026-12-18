@@ -12,7 +12,7 @@ export const AVAILABLE_USERS = [
   { id: "student-2", fullName: "Arham Hossain", email: "arham.hossain@freightcorp.com", role: "STUDENT", accountStatus: "ACTIVE", isVerified: true, organization: "Pacific Maritime Forwarding", designation: "PGD Candidate" },
   { id: "student-3", fullName: "Zayan Ahmed", email: "zayan.ahmed@dhakalogistics.com", role: "STUDENT", accountStatus: "ACTIVE", isVerified: true, organization: "Apex SCM Bangladesh", designation: "PGD Candidate" },
   { id: "admin-2", fullName: "Md. Amirul Islam", email: "amirul.islam@isceb.org", role: "ADMIN", organization: "Head of Supply Chain Management at BRB Group", designation: "Founder of ISCEB", additionalRole: "Lead Trainer of ISCEB", mobileNumber: "01715-282905" },
-  { id: "admin-1", fullName: "Md. Nafiul Islam Nahin", email: "www.mdnafiulislam@gmail.com", role: "ADMIN", organization: "ISCEB App Engineering", designation: "Developer of ISCEB App" }
+  { id: "admin-1", fullName: "Md. Nafiul Islam Nahin", email: "www.mdnafiulislam@gmail.com", role: "ADMIN", organization: "ISCEB App Engineering", designation: "Developer of ISCEB App", mobileNumber: "01740-415693" }
 ];
 
 export const DEFAULT_FOUNDER = {

@@ -1,5 +1,6 @@
 package com.example.viewmodel
 
+import android.app.Activity
 import android.app.Application
 import android.media.AudioAttributes
 import android.media.MediaPlayer
@@ -59,7 +60,14 @@ import com.example.util.CertificatePdfGenerator
 import com.example.util.MediaFileManager
 import kotlinx.coroutines.withContext
 import com.google.firebase.Firebase
+import com.google.firebase.FirebaseApp
+import com.google.firebase.FirebaseException
+import com.google.firebase.FirebaseTooManyRequestsException
+import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.auth.FirebaseUser
+import com.google.firebase.auth.PhoneAuthCredential
+import com.google.firebase.auth.PhoneAuthOptions
+import com.google.firebase.auth.PhoneAuthProvider
 import com.google.firebase.auth.auth
 import com.google.firebase.firestore.FirebaseFirestoreException
 import kotlinx.coroutines.CancellationException
@@ -76,6 +84,23 @@ import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import java.io.File
+import java.util.concurrent.TimeUnit
+
+data class AdminPhoneOtpUiState(
+    val targetAdminId: String = "",
+    val officialPhoneDisplay: String = "",
+    val officialPhoneE164: String = "",
+    val verificationId: String = "",
+    val verifiedPhoneE164: String = "",
+    val isSending: Boolean = false,
+    val isVerifying: Boolean = false,
+    val cooldownSeconds: Int = 0,
+    val statusMessage: String? = null,
+    val errorMessage: String? = null
+) {
+    val isVerifiedForTarget: Boolean
+        get() = verifiedPhoneE164.isNotBlank() && verifiedPhoneE164 == officialPhoneE164
+}
 
 sealed class Screen {
     object Main : Screen()
@@ -292,6 +317,11 @@ class SupplyChainViewModel(application: Application) : AndroidViewModel(applicat
 
     private val _latestCoAdminInviteNotice = MutableStateFlow<String?>(null)
     val latestCoAdminInviteNotice: StateFlow<String?> = _latestCoAdminInviteNotice.asStateFlow()
+
+    private val _adminPhoneOtpState = MutableStateFlow(AdminPhoneOtpUiState())
+    val adminPhoneOtpState: StateFlow<AdminPhoneOtpUiState> = _adminPhoneOtpState.asStateFlow()
+    private var adminOtpCooldownJob: Job? = null
+    private var adminOtpResendToken: PhoneAuthProvider.ForceResendingToken? = null
 
     // Verification search state
     val verificationSearchQuery = MutableStateFlow("")
@@ -1952,6 +1982,220 @@ class SupplyChainViewModel(application: Application) : AndroidViewModel(applicat
         showNotification(if (moveUp) "Moved member up in directory." else "Moved member down in directory.")
     }
 
+    fun resetAdminPhoneOtpState(adminId: String = "") {
+        adminOtpCooldownJob?.cancel()
+        adminOtpCooldownJob = null
+        adminOtpResendToken = null
+        _adminPhoneOtpState.value = if (adminId.isNotBlank()) {
+            AdminPhoneOtpUiState(
+                targetAdminId = adminId,
+                officialPhoneDisplay = com.example.auth.AdminAuthManager.officialPhoneDisplay(adminId),
+                officialPhoneE164 = com.example.auth.AdminAuthManager.officialPhoneE164(adminId)
+            )
+        } else {
+            AdminPhoneOtpUiState()
+        }
+    }
+
+    private fun getOrInitAdminOtpFirebaseAuth(): FirebaseAuth? {
+        return try {
+            val primaryApp = FirebaseApp.getInstance()
+            val otpAppName = "isceb-admin-otp-verifier"
+            val otpApp = FirebaseApp.getApps(getApplication()).firstOrNull { it.name == otpAppName }
+                ?: FirebaseApp.initializeApp(getApplication(), primaryApp.options, otpAppName)
+            FirebaseAuth.getInstance(otpApp)
+        } catch (_: Exception) {
+            null
+        }
+    }
+
+    fun sendAdminPhoneOtp(adminId: String, activity: Activity?) {
+        val expectedDisplay = com.example.auth.AdminAuthManager.officialPhoneDisplay(adminId)
+        val expectedE164 = com.example.auth.AdminAuthManager.officialPhoneE164(adminId)
+        if (expectedE164.isBlank()) {
+            _adminPhoneOtpState.value = AdminPhoneOtpUiState(
+                targetAdminId = adminId,
+                errorMessage = "No fixed official phone number is registered for this administrator."
+            )
+            return
+        }
+        if (activity == null) {
+            _adminPhoneOtpState.value = AdminPhoneOtpUiState(
+                targetAdminId = adminId,
+                officialPhoneDisplay = expectedDisplay,
+                officialPhoneE164 = expectedE164,
+                errorMessage = "Active screen context is required for SMS OTP verification."
+            )
+            return
+        }
+        val otpAuth = getOrInitAdminOtpFirebaseAuth()
+        if (otpAuth == null) {
+            _adminPhoneOtpState.value = AdminPhoneOtpUiState(
+                targetAdminId = adminId,
+                officialPhoneDisplay = expectedDisplay,
+                officialPhoneE164 = expectedE164,
+                errorMessage = "Firebase SMS verification is not initialized."
+            )
+            return
+        }
+
+        val currentState = _adminPhoneOtpState.value
+        val previousToken = if (currentState.targetAdminId == adminId) adminOtpResendToken else null
+
+        _adminPhoneOtpState.value = AdminPhoneOtpUiState(
+            targetAdminId = adminId,
+            officialPhoneDisplay = expectedDisplay,
+            officialPhoneE164 = expectedE164,
+            isSending = true,
+            statusMessage = "Sending SMS verification code to $expectedDisplay ($expectedE164)..."
+        )
+
+        val callbacks = object : PhoneAuthProvider.OnVerificationStateChangedCallbacks() {
+            override fun onVerificationCompleted(credential: PhoneAuthCredential) {
+                otpAuth.signInWithCredential(credential)
+                    .addOnSuccessListener { result ->
+                        val verifiedNorm = com.example.auth.AdminAuthManager.normalizePhoneToE164(result.user?.phoneNumber)
+                        otpAuth.signOut()
+                        if (verifiedNorm == expectedE164) {
+                            adminOtpCooldownJob?.cancel()
+                            _adminPhoneOtpState.value = AdminPhoneOtpUiState(
+                                targetAdminId = adminId,
+                                officialPhoneDisplay = expectedDisplay,
+                                officialPhoneE164 = expectedE164,
+                                verifiedPhoneE164 = expectedE164,
+                                isSending = false,
+                                isVerifying = false,
+                                statusMessage = "Official phone $expectedDisplay verified automatically via SMS."
+                            )
+                            showNotification("Verified official admin number $expectedDisplay.")
+                        } else {
+                            _adminPhoneOtpState.value = _adminPhoneOtpState.value.copy(
+                                isSending = false,
+                                isVerifying = false,
+                                errorMessage = "Verified number did not match $expectedDisplay."
+                            )
+                        }
+                    }
+                    .addOnFailureListener { err ->
+                        _adminPhoneOtpState.value = _adminPhoneOtpState.value.copy(
+                            isSending = false,
+                            isVerifying = false,
+                            errorMessage = err.localizedMessage ?: "Automatic SMS verification failed."
+                        )
+                    }
+            }
+
+            override fun onVerificationFailed(e: FirebaseException) {
+                val rawMsg = e.message.orEmpty()
+                val friendly = when {
+                    e is FirebaseTooManyRequestsException || rawMsg.contains("TOO_MANY", ignoreCase = true) ->
+                        "SMS quota limit reached temporarily. Please wait a few minutes and try again."
+                    rawMsg.contains("BILLING_NOT_ENABLED", ignoreCase = true) ->
+                        "Firebase Phone Auth requires Blaze billing & Bangladesh (+880) SMS enabled in Firebase Console -> Authentication."
+                    rawMsg.contains("OPERATION_NOT_ALLOWED", ignoreCase = true) ->
+                        "Enable Phone Sign-In under Firebase Console -> Authentication -> Sign-in method."
+                    else -> e.localizedMessage ?: "Could not send SMS OTP. Check Firebase Phone Auth settings."
+                }
+                _adminPhoneOtpState.value = _adminPhoneOtpState.value.copy(
+                    isSending = false,
+                    statusMessage = null,
+                    errorMessage = friendly
+                )
+            }
+
+            override fun onCodeSent(verificationId: String, token: PhoneAuthProvider.ForceResendingToken) {
+                adminOtpResendToken = token
+                _adminPhoneOtpState.value = _adminPhoneOtpState.value.copy(
+                    targetAdminId = adminId,
+                    officialPhoneDisplay = expectedDisplay,
+                    officialPhoneE164 = expectedE164,
+                    verificationId = verificationId,
+                    isSending = false,
+                    cooldownSeconds = 60,
+                    errorMessage = null,
+                    statusMessage = "SMS OTP sent to $expectedDisplay ($expectedE164). Enter the 6-digit code below."
+                )
+                adminOtpCooldownJob?.cancel()
+                adminOtpCooldownJob = viewModelScope.launch {
+                    for (sec in 59 downTo 0) {
+                        delay(1000L)
+                        _adminPhoneOtpState.value = _adminPhoneOtpState.value.copy(cooldownSeconds = sec)
+                    }
+                }
+            }
+        }
+
+        val optionsBuilder = PhoneAuthOptions.newBuilder(otpAuth)
+            .setPhoneNumber(expectedE164)
+            .setTimeout(60L, TimeUnit.SECONDS)
+            .setActivity(activity)
+            .setCallbacks(callbacks)
+        if (previousToken != null) {
+            optionsBuilder.setForceResendingToken(previousToken)
+        }
+        PhoneAuthProvider.verifyPhoneNumber(optionsBuilder.build())
+    }
+
+    fun verifyAdminPhoneOtp(adminId: String, smsCode: String) {
+        val state = _adminPhoneOtpState.value
+        val expectedDisplay = com.example.auth.AdminAuthManager.officialPhoneDisplay(adminId)
+        val expectedE164 = com.example.auth.AdminAuthManager.officialPhoneE164(adminId)
+        val cleanCode = smsCode.trim()
+        if (state.targetAdminId != adminId || state.verificationId.isBlank()) {
+            _adminPhoneOtpState.value = state.copy(errorMessage = "Send an SMS OTP to $expectedDisplay first.")
+            return
+        }
+        if (cleanCode.length < 6) {
+            _adminPhoneOtpState.value = state.copy(errorMessage = "Enter the complete 6-digit verification code sent to $expectedDisplay.")
+            return
+        }
+        val otpAuth = getOrInitAdminOtpFirebaseAuth()
+        if (otpAuth == null) {
+            _adminPhoneOtpState.value = state.copy(errorMessage = "Firebase SMS verification is unavailable.")
+            return
+        }
+
+        _adminPhoneOtpState.value = state.copy(isVerifying = true, errorMessage = null, statusMessage = "Verifying OTP...")
+        val credential = PhoneAuthProvider.getCredential(state.verificationId, cleanCode)
+        otpAuth.signInWithCredential(credential)
+            .addOnSuccessListener { result ->
+                val verifiedNorm = com.example.auth.AdminAuthManager.normalizePhoneToE164(result.user?.phoneNumber)
+                otpAuth.signOut()
+                if (verifiedNorm == expectedE164) {
+                    adminOtpCooldownJob?.cancel()
+                    _adminPhoneOtpState.value = AdminPhoneOtpUiState(
+                        targetAdminId = adminId,
+                        officialPhoneDisplay = expectedDisplay,
+                        officialPhoneE164 = expectedE164,
+                        verifiedPhoneE164 = expectedE164,
+                        isVerifying = false,
+                        statusMessage = "Verified $expectedDisplay! Set your new password below."
+                    )
+                    showNotification("Official phone $expectedDisplay verified.")
+                } else {
+                    _adminPhoneOtpState.value = _adminPhoneOtpState.value.copy(
+                        isVerifying = false,
+                        errorMessage = "Phone verification mismatch with $expectedDisplay."
+                    )
+                }
+            }
+            .addOnFailureListener { err ->
+                val raw = err.message.orEmpty()
+                val friendly = when {
+                    raw.contains("INVALID_VERIFICATION_CODE", ignoreCase = true) ->
+                        "Incorrect 6-digit OTP code. Please check the SMS sent to $expectedDisplay."
+                    raw.contains("SESSION_EXPIRED", ignoreCase = true) ->
+                        "OTP code expired. Tap 'Send SMS OTP' to receive a new code."
+                    else -> err.localizedMessage ?: "OTP verification failed."
+                }
+                _adminPhoneOtpState.value = _adminPhoneOtpState.value.copy(
+                    isVerifying = false,
+                    statusMessage = null,
+                    errorMessage = friendly
+                )
+            }
+    }
+
     fun authenticateAdmin(adminId: String, password: String): AdminAuthResult {
         val result = repository.adminAuthManager.authenticate(adminId, password)
         refreshAdminAuthState()
@@ -1959,6 +2203,7 @@ class SupplyChainViewModel(application: Application) : AndroidViewModel(applicat
             is AdminAuthResult.Authenticated -> {
                 repository.activateVerifiedAdminSession(result.adminId)
                 ensureStaffCloudListeners(includeAdminLogs = true)
+                resetAdminPhoneOtpState()
                 showNotification("Authenticated: ${result.fullName}")
                 showAdminLoginDialog.value = false
             }
@@ -1976,17 +2221,25 @@ class SupplyChainViewModel(application: Application) : AndroidViewModel(applicat
         confirmPassword: String,
         inviteToken: String = ""
     ): AdminAuthResult {
+        val otpState = _adminPhoneOtpState.value
+        val verifiedPhone = if (otpState.targetAdminId == adminId && otpState.isVerifiedForTarget) {
+            otpState.verifiedPhoneE164
+        } else {
+            null
+        }
         val result = repository.adminAuthManager.setupInitialPassword(
             adminId = adminId,
             newPassword = newPassword,
             confirmPassword = confirmPassword,
-            setupInviteToken = inviteToken
+            setupInviteToken = inviteToken,
+            verifiedPhoneNumber = verifiedPhone
         )
         refreshAdminAuthState()
         when (result) {
             is AdminAuthResult.Authenticated -> {
                 repository.activateVerifiedAdminSession(result.adminId)
                 ensureStaffCloudListeners(includeAdminLogs = true)
+                resetAdminPhoneOtpState()
                 result.oneTimeRecoveryCode?.let { code ->
                     _latestRecoveryKeyNotice.value = "Save one-time recovery key for ${result.fullName}: $code"
                 }
@@ -2052,18 +2305,26 @@ class SupplyChainViewModel(application: Application) : AndroidViewModel(applicat
         newPassword: String,
         confirmPassword: String
     ): AdminAuthResult {
+        val otpState = _adminPhoneOtpState.value
+        val verifiedPhone = if (otpState.targetAdminId == adminId && otpState.isVerifiedForTarget) {
+            otpState.verifiedPhoneE164
+        } else {
+            null
+        }
         val result = repository.adminAuthManager.resetPasswordWithVerification(
             adminId = adminId,
             verifiedGoogleEmail = cloudAuthUser.value?.email,
             recoveryCode = recoveryCode,
             newPassword = newPassword,
-            confirmPassword = confirmPassword
+            confirmPassword = confirmPassword,
+            verifiedPhoneNumber = verifiedPhone
         )
         refreshAdminAuthState()
         when (result) {
             is AdminAuthResult.Authenticated -> {
                 repository.activateVerifiedAdminSession(result.adminId)
                 ensureStaffCloudListeners(includeAdminLogs = true)
+                resetAdminPhoneOtpState()
                 result.oneTimeRecoveryCode?.let { code ->
                     _latestRecoveryKeyNotice.value = "Updated one-time recovery key for ${result.fullName}: $code"
                 }

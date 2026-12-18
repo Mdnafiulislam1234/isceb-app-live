@@ -33,7 +33,10 @@ import {
   ADMIN_AMIRUL_ID,
   ADMIN_NAFIUL_ID,
   createDesktopAdminAuthStore,
-  getStudentSwitcherUsers
+  getStudentSwitcherUsers,
+  normalizePhoneToE164,
+  officialAdminPhoneDisplay,
+  officialAdminPhoneE164
 } from "./desktop-auth.js";
 
 const STORAGE_KEY = "isceb_desktop_workspace_v15";
@@ -305,6 +308,22 @@ let selectedLoginAdminId = ADMIN_AMIRUL_ID;
 let desktopAdminAuthMode = "login"; // login | setup | reset
 let lastIssuedSecretNotice = "";
 let verifiedAdminSessionId = null;
+let adminOtpState = {
+  targetAdminId: "",
+  officialDisplay: "",
+  officialE164: "",
+  confirmationResult: null,
+  verifiedPhoneE164: "",
+  isSending: false,
+  isVerifying: false,
+  cooldownSeconds: 0,
+  statusMessage: "",
+  errorMessage: "",
+  allowSetupFallback: false,
+  showBackupReset: false
+};
+let adminOtpCooldownTimer = null;
+let adminOtpRecaptchaVerifier = null;
 let pendingStudentPhotoDataUrl = "";
 let pendingEditStudentPhotoDataUrl = "";
 let pendingEditStudentPhotoCleared = false;
@@ -1978,7 +1997,7 @@ async function initFirebaseSdk() {
       const app = appMod.getApps().length ? appMod.getApps()[0] : appMod.initializeApp(FIREBASE_WEB_OPTIONS);
       const auth = authMod.getAuth(app);
       const db = fsMod.getFirestore(app, FIREBASE_CONFIG.databaseId);
-      firebaseModules = { app, auth, db, authMod, fsMod };
+      firebaseModules = { app, auth, db, appMod, authMod, fsMod };
 
       authMod.getRedirectResult(auth).catch(() => {});
 
@@ -5181,6 +5200,285 @@ function openEditAboutIscebModal() {
   );
 }
 
+function resetDesktopAdminOtpState(targetAdminId = "") {
+  if (adminOtpCooldownTimer) {
+    clearInterval(adminOtpCooldownTimer);
+    adminOtpCooldownTimer = null;
+  }
+  try {
+    adminOtpRecaptchaVerifier?.clear?.();
+  } catch (_) {}
+  adminOtpRecaptchaVerifier = null;
+  adminOtpState = {
+    targetAdminId,
+    officialDisplay: targetAdminId ? officialAdminPhoneDisplay(targetAdminId) : "",
+    officialE164: targetAdminId ? officialAdminPhoneE164(targetAdminId) : "",
+    confirmationResult: null,
+    verifiedPhoneE164: "",
+    isSending: false,
+    isVerifying: false,
+    cooldownSeconds: 0,
+    statusMessage: "",
+    errorMessage: "",
+    allowSetupFallback: false,
+    showBackupReset: false
+  };
+}
+
+function getOrInitDesktopOtpAuth(fb) {
+  if (!fb?.appMod || !fb?.authMod) return null;
+  const otpAppName = "isceb-admin-otp-verifier";
+  const existing = fb.appMod.getApps().find((a) => a.name === otpAppName);
+  const otpApp = existing || fb.appMod.initializeApp(FIREBASE_WEB_OPTIONS, otpAppName);
+  return fb.authMod.getAuth(otpApp);
+}
+
+async function sendDesktopAdminPhoneOtp(adminId) {
+  const expectedDisplay = officialAdminPhoneDisplay(adminId);
+  const expectedE164 = officialAdminPhoneE164(adminId);
+  if (!expectedE164) {
+    adminOtpState = {
+      ...adminOtpState,
+      targetAdminId: adminId,
+      errorMessage: "No fixed official phone number is configured for this administrator."
+    };
+    render();
+    return;
+  }
+
+  adminOtpState = {
+    ...adminOtpState,
+    targetAdminId: adminId,
+    officialDisplay: expectedDisplay,
+    officialE164: expectedE164,
+    isSending: true,
+    errorMessage: "",
+    statusMessage: `Sending SMS verification code to ${expectedDisplay} (${expectedE164})...`
+  };
+  render();
+
+  try {
+    const fb = await initFirebaseSdk();
+    const otpAuth = getOrInitDesktopOtpAuth(fb);
+    if (!otpAuth || typeof fb?.authMod?.signInWithPhoneNumber !== "function" || typeof fb?.authMod?.RecaptchaVerifier !== "function") {
+      throw new Error("Firebase Phone Auth SDK is unavailable offline.");
+    }
+
+    const host = document.getElementById("adminOtpRecaptchaContainer");
+    if (!host) {
+      throw new Error("OTP verification container is not mounted. Try clicking Send SMS OTP again.");
+    }
+    try {
+      adminOtpRecaptchaVerifier?.clear?.();
+    } catch (_) {}
+    host.innerHTML = "";
+    adminOtpRecaptchaVerifier = new fb.authMod.RecaptchaVerifier(otpAuth, host, {
+      size: "invisible"
+    });
+
+    const confirmation = await fb.authMod.signInWithPhoneNumber(otpAuth, expectedE164, adminOtpRecaptchaVerifier);
+    if (adminOtpCooldownTimer) clearInterval(adminOtpCooldownTimer);
+    adminOtpState = {
+      ...adminOtpState,
+      targetAdminId: adminId,
+      officialDisplay: expectedDisplay,
+      officialE164: expectedE164,
+      confirmationResult: confirmation,
+      isSending: false,
+      cooldownSeconds: 60,
+      errorMessage: "",
+      statusMessage: `SMS OTP sent to ${expectedDisplay} (${expectedE164}). Enter the 6-digit code below.`
+    };
+    adminOtpCooldownTimer = setInterval(() => {
+      if (adminOtpState.cooldownSeconds > 0) {
+        adminOtpState = { ...adminOtpState, cooldownSeconds: adminOtpState.cooldownSeconds - 1 };
+        const resendBtn = document.getElementById("deskSendAdminOtpBtn");
+        if (resendBtn) {
+          resendBtn.disabled = adminOtpState.isSending || adminOtpState.cooldownSeconds > 0;
+          resendBtn.textContent =
+            adminOtpState.cooldownSeconds > 0
+              ? `Resend OTP to ${expectedDisplay} (${adminOtpState.cooldownSeconds}s)`
+              : `Resend SMS OTP to ${expectedDisplay}`;
+        }
+      } else {
+        clearInterval(adminOtpCooldownTimer);
+        adminOtpCooldownTimer = null;
+      }
+    }, 1000);
+    showToast(`OTP SMS sent to ${expectedDisplay}.`);
+  } catch (err) {
+    try {
+      adminOtpRecaptchaVerifier?.clear?.();
+    } catch (_) {}
+    adminOtpRecaptchaVerifier = null;
+    const code = String(err?.code || "");
+    const rawMsg = String(err?.message || err || "");
+    let friendly = rawMsg;
+    if (code === "auth/operation-not-allowed" || rawMsg.includes("OPERATION_NOT_ALLOWED")) {
+      friendly = "Enable Phone Sign-In under Firebase Console -> Authentication -> Sign-in method.";
+    } else if (code === "auth/billing-not-enabled" || rawMsg.includes("BILLING_NOT_ENABLED")) {
+      friendly = "Firebase Phone Auth requires Blaze billing & Bangladesh (+880) SMS enabled in Firebase Console.";
+    } else if (code === "auth/unauthorized-domain") {
+      friendly = "Add this domain to Firebase Console -> Authentication -> Settings -> Authorized domains.";
+    } else if (code === "auth/too-many-requests") {
+      friendly = "Too many SMS OTP requests right now. Please wait a few minutes before retrying.";
+    } else if (code === "auth/captcha-check-failed") {
+      friendly = "Security reCAPTCHA check failed. Refresh the page and try again.";
+    }
+    adminOtpState = {
+      ...adminOtpState,
+      isSending: false,
+      statusMessage: "",
+      errorMessage: friendly
+    };
+    showToast(friendly, true);
+  }
+  render();
+}
+
+async function verifyDesktopAdminPhoneOtp(adminId) {
+  const expectedDisplay = officialAdminPhoneDisplay(adminId);
+  const expectedE164 = officialAdminPhoneE164(adminId);
+  const code = String(document.getElementById("deskAdminOtpCode")?.value || "").replace(/\D/g, "").trim();
+
+  if (adminOtpState.targetAdminId !== adminId || !adminOtpState.confirmationResult) {
+    adminOtpState = { ...adminOtpState, errorMessage: `Click 'Send Verification SMS (OTP)' for ${expectedDisplay} first.` };
+    render();
+    return;
+  }
+  if (code.length < 6) {
+    adminOtpState = { ...adminOtpState, errorMessage: `Enter the complete 6-digit OTP sent to ${expectedDisplay}.` };
+    render();
+    return;
+  }
+
+  adminOtpState = { ...adminOtpState, isVerifying: true, errorMessage: "", statusMessage: "Verifying OTP code..." };
+  render();
+
+  try {
+    const cred = await adminOtpState.confirmationResult.confirm(code);
+    const verifiedNorm = normalizePhoneToE164(cred?.user?.phoneNumber || "");
+    const fb = await initFirebaseSdk();
+    const otpAuth = getOrInitDesktopOtpAuth(fb);
+    if (otpAuth) {
+      await otpAuth.signOut().catch(() => {});
+    }
+    if (verifiedNorm !== expectedE164) {
+      throw new Error(`Verified phone number did not match ${expectedDisplay}.`);
+    }
+    if (adminOtpCooldownTimer) {
+      clearInterval(adminOtpCooldownTimer);
+      adminOtpCooldownTimer = null;
+    }
+    adminOtpState = {
+      ...adminOtpState,
+      targetAdminId: adminId,
+      officialDisplay: expectedDisplay,
+      officialE164: expectedE164,
+      confirmationResult: null,
+      verifiedPhoneE164: expectedE164,
+      isVerifying: false,
+      cooldownSeconds: 0,
+      errorMessage: "",
+      statusMessage: `Verified official number ${expectedDisplay}. You can now set your new password below.`
+    };
+    showToast(`Verified ${expectedDisplay} via SMS OTP.`);
+  } catch (err) {
+    const codeStr = String(err?.code || "");
+    let friendly = String(err?.message || err || "Invalid OTP verification code.");
+    if (codeStr === "auth/invalid-verification-code") {
+      friendly = `Incorrect 6-digit OTP code. Check the SMS sent to ${expectedDisplay}.`;
+    } else if (codeStr === "auth/code-expired") {
+      friendly = "OTP code expired. Request a new verification SMS.";
+    }
+    adminOtpState = {
+      ...adminOtpState,
+      isVerifying: false,
+      statusMessage: "",
+      errorMessage: friendly
+    };
+    showToast(friendly, true);
+  }
+  render();
+}
+
+function renderDesktopAdminOtpCardHtml(chosenSummary) {
+  const adminId = chosenSummary.adminId;
+  const officialDisplay = chosenSummary.mobileNumber || officialAdminPhoneDisplay(adminId);
+  const officialE164 = chosenSummary.e164Phone || officialAdminPhoneE164(adminId);
+  const isSameTarget = adminOtpState.targetAdminId === adminId;
+  const isVerified = isSameTarget && Boolean(adminOtpState.verifiedPhoneE164) && adminOtpState.verifiedPhoneE164 === officialE164;
+  const hasCodeSent = isSameTarget && Boolean(adminOtpState.confirmationResult);
+  const cooldown = isSameTarget ? Number(adminOtpState.cooldownSeconds || 0) : 0;
+
+  return `
+    <div style="padding: 12px; border-radius: 10px; border: 1px solid ${isVerified ? "#86EFAC" : "#BFDBFE"}; background: ${isVerified ? "#ECFDF5" : "#F0F7FF"}; display: grid; gap: 8px;">
+      <div style="display: flex; justify-content: space-between; align-items: center; gap: 8px;">
+        <span style="font-size: 12px; font-weight: 800; color: var(--navy);">Step 1: Fixed Official Mobile (SMS OTP)</span>
+        <span class="badge ${isVerified ? "badge-ok" : "badge-navy"}">${isVerified ? "VERIFIED" : "FIXED"}</span>
+      </div>
+      <div>
+        <input
+          type="text"
+          id="deskAdminFixedPhone"
+          class="input"
+          value="${escapeHtml(officialDisplay)}  (${escapeHtml(officialE164)})"
+          readonly
+          aria-readonly="true"
+          style="font-family: monospace; font-weight: 800; color: var(--navy); background: #FFFFFF; cursor: not-allowed;"
+        />
+        <div style="font-size: 11px; color: var(--muted); margin-top: 4px;">
+          Locked to ${escapeHtml(chosenSummary.fullName)}'s official number — OTP cannot be sent to any other number.
+        </div>
+      </div>
+      <div id="adminOtpRecaptchaContainer" style="min-height: 1px;"></div>
+      ${
+        isVerified
+          ? `<div style="font-size: 12px; font-weight: 700; color: #166534;">✓ Verified ${escapeHtml(officialDisplay)} via Firebase SMS OTP.</div>`
+          : `<button
+              type="button"
+              id="deskSendAdminOtpBtn"
+              class="btn btn-primary"
+              data-action="send-admin-otp"
+              ${adminOtpState.isSending || cooldown > 0 ? "disabled" : ""}
+            >
+              ${
+                adminOtpState.isSending
+                  ? "Sending Verification SMS..."
+                  : cooldown > 0
+                    ? `Resend OTP to ${escapeHtml(officialDisplay)} (${cooldown}s)`
+                    : hasCodeSent
+                      ? `Resend SMS OTP to ${escapeHtml(officialDisplay)}`
+                      : "Send Verification SMS (OTP)"
+              }
+            </button>
+            ${
+              hasCodeSent
+                ? `<div style="display: grid; gap: 8px;">
+                    <label style="font-size: 12px; font-weight: 700;">Enter 6-Digit SMS OTP Code
+                      <input type="text" id="deskAdminOtpCode" class="input" inputmode="numeric" maxlength="6" placeholder="6-digit OTP" autocomplete="one-time-code" />
+                    </label>
+                    <button type="button" class="btn btn-gold" data-action="verify-admin-otp" ${adminOtpState.isVerifying ? "disabled" : ""}>
+                      ${adminOtpState.isVerifying ? "Verifying OTP..." : "Verify OTP Code"}
+                    </button>
+                  </div>`
+                : ""
+            }`
+      }
+      ${
+        isSameTarget && adminOtpState.statusMessage
+          ? `<div style="font-size: 11.5px; font-weight: 700; color: ${isVerified ? "#166534" : "var(--navy)"};">${escapeHtml(adminOtpState.statusMessage)}</div>`
+          : ""
+      }
+      ${
+        isSameTarget && adminOtpState.errorMessage
+          ? `<div style="font-size: 11.5px; font-weight: 700; color: #B91C1C; background: #FEF2F2; border: 1px solid #FECACA; border-radius: 8px; padding: 8px;">${escapeHtml(adminOtpState.errorMessage)}</div>`
+          : ""
+      }
+    </div>
+  `;
+}
+
 function renderAdmin() {
   const summaries = desktopAdminAuth.getSummaries();
   const anyConfigured = desktopAdminAuth.isAnyAdminConfigured();
@@ -5189,6 +5487,19 @@ function renderAdmin() {
     const chosenSummary = summaries.find((s) => s.adminId === selectedLoginAdminId) || summaries[0];
     const effectiveMode = !chosenSummary.configured ? "setup" : (desktopAdminAuthMode === "reset" ? "reset" : "login");
     const needsInvite = anyConfigured && !chosenSummary.configured;
+    const isSameOtpTarget = adminOtpState.targetAdminId === chosenSummary.adminId;
+    const isPhoneVerified =
+      isSameOtpTarget &&
+      Boolean(adminOtpState.verifiedPhoneE164) &&
+      adminOtpState.verifiedPhoneE164 === (chosenSummary.e164Phone || officialAdminPhoneE164(chosenSummary.adminId));
+    const cloudEmailMatches = Boolean(
+      cloudUser?.emailVerified &&
+        cloudUser?.email &&
+        ((chosenSummary.adminId === ADMIN_AMIRUL_ID && cloudUser.email.toLowerCase() === "amirul.islam@isceb.org") ||
+          (chosenSummary.adminId === ADMIN_NAFIUL_ID && cloudUser.email.toLowerCase() === "www.mdnafiulislam@gmail.com"))
+    );
+    const setupUnlocked = isPhoneVerified || (isSameOtpTarget && adminOtpState.allowSetupFallback);
+    const resetUnlocked = isPhoneVerified || cloudEmailMatches || (isSameOtpTarget && adminOtpState.showBackupReset);
 
     return `
       <div class="two-col-grid">
@@ -5196,7 +5507,7 @@ function renderAdmin() {
           <span class="badge badge-navy">ISCEB Administrator Portal</span>
           <h2 style="margin: 8px 0 4px; color: var(--navy);">Select Administrator Account</h2>
           <p style="margin: 0 0 12px; color: var(--muted); font-size: 12.5px;">
-            Zero hardcoded passcodes. Each administrator has a private salted PBKDF2 password.
+            Zero hardcoded passcodes. Each administrator sets or resets their private PBKDF2 password via fixed official mobile SMS OTP.
           </p>
           <div id="desktopAdminOrderList" style="display: grid; gap: 10px;">
             ${summaries
@@ -5210,6 +5521,7 @@ function renderAdmin() {
                       <div style="font-weight: 800; color: var(--navy); font-size: 14px;">${idx + 1}. ${escapeHtml(adm.fullName)}</div>
                       <div style="font-size: 12px; font-weight: 700; color: var(--gold-dark);">${escapeHtml(adm.designation)}</div>
                       <div style="font-size: 11.5px; color: var(--muted);">${escapeHtml(adm.subRole)}</div>
+                      <div style="font-size: 11px; font-weight: 700; color: var(--navy); margin-top: 2px;">Official SMS: ${escapeHtml(adm.mobileNumber || officialAdminPhoneDisplay(adm.adminId))}</div>
                     </div>
                     <span class="badge ${adm.configured ? "badge-ok" : "badge-warn"}">${adm.configured ? "Active" : "Setup Required"}</span>
                   </div>
@@ -5226,47 +5538,79 @@ function renderAdmin() {
 
         <div class="card">
           <span class="badge ${effectiveMode === "setup" ? "badge-gold" : "badge-navy"}">
-            ${effectiveMode === "setup" ? "First-Time Admin Password Setup" : effectiveMode === "reset" ? "Verified Admin Recovery" : "Administrator Sign In"}
+            ${effectiveMode === "setup" ? "First-Time Admin Password Setup" : effectiveMode === "reset" ? "SMS OTP Password Reset / Format" : "Administrator Sign In"}
           </span>
           <h3 style="margin: 8px 0 10px; color: var(--navy);">${escapeHtml(chosenSummary.fullName)}</h3>
 
           ${
             effectiveMode === "setup"
-              ? `<form id="desktopAdminSetupForm" style="display: grid; gap: 10px;">
+              ? `<div style="display: grid; gap: 10px;">
+                  ${renderDesktopAdminOtpCardHtml(chosenSummary)}
                   ${
-                    needsInvite
-                      ? `<label style="font-size: 12px; font-weight: 700;">Single-Use Co-Admin Invite Code
-                          <input type="text" id="deskAdminInviteCode" class="input" placeholder="e.g. ABCD-EFGH-JKLM" autocomplete="off" required />
-                        </label>`
-                      : `<p style="margin: 0; font-size: 12px; color: var(--muted);">Create an 8+ character private password with uppercase, lowercase, number, and symbol.</p>`
+                    !needsInvite && !setupUnlocked && isSameOtpTarget && adminOtpState.errorMessage
+                      ? `<button type="button" class="btn btn-outline btn-sm" data-action="allow-admin-setup-fallback">Firebase SMS unavailable yet? Unlock First-Time Setup</button>`
+                      : ""
                   }
-                  <label style="font-size: 12px; font-weight: 700;">New Private Password
-                    <input type="password" id="deskSetupPw" class="input" autocomplete="new-password" required />
-                  </label>
-                  <label style="font-size: 12px; font-weight: 700;">Confirm Password
-                    <input type="password" id="deskSetupConfirmPw" class="input" autocomplete="new-password" required />
-                  </label>
-                  <button type="submit" class="btn btn-gold">Configure Password & Sign In</button>
-                </form>`
-              : effectiveMode === "reset"
-                ? `<form id="desktopAdminResetForm" style="display: grid; gap: 10px;">
-                    <p style="margin: 0; font-size: 12px; color: var(--muted);">
-                      Verify using your one-time recovery key${cloudUser ? ` or signed-in Google (${escapeHtml(cloudUser.email)})` : ""}.
-                    </p>
-                    <label style="font-size: 12px; font-weight: 700;">One-Time Recovery Key
-                      <input type="text" id="deskResetRecoveryCode" class="input" placeholder="Optional if Google verified" autocomplete="off" />
-                    </label>
-                    <label style="font-size: 12px; font-weight: 700;">New Password
-                      <input type="password" id="deskResetNewPw" class="input" autocomplete="new-password" required />
-                    </label>
-                    <label style="font-size: 12px; font-weight: 700;">Confirm New Password
-                      <input type="password" id="deskResetConfirmPw" class="input" autocomplete="new-password" required />
-                    </label>
-                    <div style="display: flex; gap: 8px; flex-wrap: wrap;">
-                      <button type="submit" class="btn btn-gold">Reset Password</button>
-                      <button type="button" class="btn btn-outline" data-action="set-admin-auth-mode" data-mode="login">Back to Sign In</button>
+                  <form id="desktopAdminSetupForm" style="display: grid; gap: 10px;">
+                    ${
+                      needsInvite && !isPhoneVerified
+                        ? `<label style="font-size: 12px; font-weight: 700;">Or Single-Use Co-Admin Invite Code
+                            <input type="text" id="deskAdminInviteCode" class="input" placeholder="e.g. ABCD-EFGH-JKLM" autocomplete="off" />
+                          </label>`
+                        : ""
+                    }
+                    <div style="font-size: 12px; font-weight: 700; padding: 8px 10px; border-radius: 8px; background: ${setupUnlocked ? "#ECFDF5" : "#F8FAFC"}; color: ${setupUnlocked ? "#166534" : "#475569"}; border: 1px solid ${setupUnlocked ? "#86EFAC" : "#E2E8F0"};">
+                      ${
+                        setupUnlocked
+                          ? "Step 2 Unlocked: Create an 8+ character private password with uppercase, lowercase, number, and symbol."
+                          : `Step 2 Locked: Verify SMS OTP sent to ${escapeHtml(chosenSummary.mobileNumber || officialAdminPhoneDisplay(chosenSummary.adminId))} above${needsInvite ? " (or enter co-admin invite code)" : ""} to set password.`
+                      }
                     </div>
-                  </form>`
+                    <label style="font-size: 12px; font-weight: 700;">New Private Password
+                      <input type="password" id="deskSetupPw" class="input" autocomplete="new-password" ${setupUnlocked || needsInvite ? "" : "disabled"} required />
+                    </label>
+                    <label style="font-size: 12px; font-weight: 700;">Confirm Password
+                      <input type="password" id="deskSetupConfirmPw" class="input" autocomplete="new-password" ${setupUnlocked || needsInvite ? "" : "disabled"} required />
+                    </label>
+                    <button type="submit" class="btn btn-gold" ${setupUnlocked || needsInvite ? "" : "disabled"}>Configure Password & Sign In</button>
+                  </form>
+                </div>`
+              : effectiveMode === "reset"
+                ? `<div style="display: grid; gap: 10px;">
+                    ${renderDesktopAdminOtpCardHtml(chosenSummary)}
+                    <form id="desktopAdminResetForm" style="display: grid; gap: 10px;">
+                      <div style="font-size: 12px; font-weight: 700; padding: 8px 10px; border-radius: 8px; background: ${resetUnlocked ? "#ECFDF5" : "#F8FAFC"}; color: ${resetUnlocked ? "#166534" : "#475569"}; border: 1px solid ${resetUnlocked ? "#86EFAC" : "#E2E8F0"};">
+                        ${
+                          resetUnlocked
+                            ? "Identity Confirmed: Set your new strong password below to reset & format your old password."
+                            : `Step 2 Locked: Verify SMS OTP (${escapeHtml(chosenSummary.mobileNumber || officialAdminPhoneDisplay(chosenSummary.adminId))}) above or open backup recovery below.`
+                        }
+                      </div>
+                      <label style="font-size: 12px; font-weight: 700;">New Password
+                        <input type="password" id="deskResetNewPw" class="input" autocomplete="new-password" ${resetUnlocked ? "" : "disabled"} required />
+                      </label>
+                      <label style="font-size: 12px; font-weight: 700;">Confirm New Password
+                        <input type="password" id="deskResetConfirmPw" class="input" autocomplete="new-password" ${resetUnlocked ? "" : "disabled"} required />
+                      </label>
+                      ${
+                        !isPhoneVerified
+                          ? `<div style="padding-top: 4px; border-top: 1px solid #E2E8F0; display: grid; gap: 8px;">
+                              ${
+                                adminOtpState.showBackupReset || cloudEmailMatches
+                                  ? `<label style="font-size: 12px; font-weight: 700;">Backup One-Time Recovery Key${cloudEmailMatches ? ` (Optional — Google verified: ${escapeHtml(cloudUser.email)})` : ""}
+                                      <input type="text" id="deskResetRecoveryCode" class="input" placeholder="e.g. ABCD-EFGH-JKLM" autocomplete="off" />
+                                    </label>`
+                                  : `<button type="button" class="btn btn-outline btn-sm" data-action="toggle-admin-backup-reset">Backup: Use Recovery Key or Google Email</button>`
+                              }
+                            </div>`
+                          : `<input type="hidden" id="deskResetRecoveryCode" value="" />`
+                      }
+                      <div style="display: flex; gap: 8px; flex-wrap: wrap;">
+                        <button type="submit" class="btn btn-gold" ${resetUnlocked ? "" : "disabled"}>Reset & Format Password</button>
+                        <button type="button" class="btn btn-outline" data-action="set-admin-auth-mode" data-mode="login">Back to Sign In</button>
+                      </div>
+                    </form>
+                  </div>`
                 : `<form id="desktopAdminLoginForm" style="display: grid; gap: 10px;">
                     ${
                       chosenSummary.lockoutRemainingSeconds > 0
@@ -5278,7 +5622,7 @@ function renderAdmin() {
                     </label>
                     <div style="display: flex; gap: 8px; flex-wrap: wrap;">
                       <button type="submit" class="btn btn-primary">Verify & Sign In</button>
-                      <button type="button" class="btn btn-outline" data-action="set-admin-auth-mode" data-mode="reset">Forgot / Recovery Key</button>
+                      <button type="button" class="btn btn-outline" data-action="set-admin-auth-mode" data-mode="reset">Reset / Format Password (SMS OTP)</button>
                     </div>
                   </form>`
           }
@@ -6795,9 +7139,21 @@ function setupListeners() {
     } else if (action === "select-login-admin") {
       selectedLoginAdminId = actBtn.dataset.adminId;
       desktopAdminAuthMode = "login";
+      resetDesktopAdminOtpState(selectedLoginAdminId);
       render();
     } else if (action === "set-admin-auth-mode") {
       desktopAdminAuthMode = actBtn.dataset.mode || "login";
+      resetDesktopAdminOtpState(selectedLoginAdminId);
+      render();
+    } else if (action === "send-admin-otp") {
+      sendDesktopAdminPhoneOtp(selectedLoginAdminId);
+    } else if (action === "verify-admin-otp") {
+      verifyDesktopAdminPhoneOtp(selectedLoginAdminId);
+    } else if (action === "allow-admin-setup-fallback") {
+      adminOtpState = { ...adminOtpState, targetAdminId: selectedLoginAdminId, allowSetupFallback: true };
+      render();
+    } else if (action === "toggle-admin-backup-reset") {
+      adminOtpState = { ...adminOtpState, targetAdminId: selectedLoginAdminId, showBackupReset: true };
       render();
     } else if (action === "admin-logout") {
       desktopAdminAuth.clearSession();
@@ -7438,16 +7794,21 @@ function setupListeners() {
       const pw = document.getElementById("deskSetupPw").value;
       const confirmPw = document.getElementById("deskSetupConfirmPw").value;
       const invite = document.getElementById("deskAdminInviteCode")?.value || "";
-      desktopAdminAuth.setupInitialPassword(selectedLoginAdminId, pw, confirmPw, invite).then((res) => {
-        if (res.ok) {
-          verifiedAdminSessionId = res.adminId;
-          lastIssuedSecretNotice = `One-Time Recovery Key (save securely): ${res.recoveryCode}`;
-          showToast(res.message);
-        } else {
-          showToast(res.error, true);
-        }
-        render();
-      });
+      const verifiedOtpPhone =
+        adminOtpState.targetAdminId === selectedLoginAdminId ? adminOtpState.verifiedPhoneE164 : "";
+      desktopAdminAuth
+        .setupInitialPassword(selectedLoginAdminId, pw, confirmPw, invite, verifiedOtpPhone)
+        .then((res) => {
+          if (res.ok) {
+            verifiedAdminSessionId = res.adminId;
+            lastIssuedSecretNotice = `One-Time Recovery Key (save securely): ${res.recoveryCode}`;
+            resetDesktopAdminOtpState();
+            showToast(res.message);
+          } else {
+            showToast(res.error, true);
+          }
+          render();
+        });
     } else if (e.target.id === "desktopAdminLoginForm") {
       e.preventDefault();
       const pw = document.getElementById("deskLoginPw").value;
@@ -7455,6 +7816,7 @@ function setupListeners() {
         if (res.ok) {
           verifiedAdminSessionId = res.adminId;
           lastIssuedSecretNotice = "";
+          resetDesktopAdminOtpState();
           showToast(res.message);
           if (cloudUser) {
             fetchCloudRegisteredUsers(false);
@@ -7466,21 +7828,33 @@ function setupListeners() {
       });
     } else if (e.target.id === "desktopAdminResetForm") {
       e.preventDefault();
-      const rec = document.getElementById("deskResetRecoveryCode").value;
+      const rec = document.getElementById("deskResetRecoveryCode")?.value || "";
       const npw = document.getElementById("deskResetNewPw").value;
       const cpw = document.getElementById("deskResetConfirmPw").value;
       const verifiedEmail = cloudUser?.emailVerified ? cloudUser.email : "";
-      desktopAdminAuth.resetPasswordWithRecoveryOrGoogle(selectedLoginAdminId, verifiedEmail, rec, npw, cpw).then((res) => {
-        if (res.ok) {
-          verifiedAdminSessionId = res.adminId;
-          lastIssuedSecretNotice = `New One-Time Recovery Key: ${res.recoveryCode}`;
-          desktopAdminAuthMode = "login";
-          showToast(res.message);
-        } else {
-          showToast(res.error, true);
-        }
-        render();
-      });
+      const verifiedOtpPhone =
+        adminOtpState.targetAdminId === selectedLoginAdminId ? adminOtpState.verifiedPhoneE164 : "";
+      desktopAdminAuth
+        .resetPasswordWithRecoveryOrGoogle(
+          selectedLoginAdminId,
+          verifiedEmail,
+          rec,
+          npw,
+          cpw,
+          verifiedOtpPhone
+        )
+        .then((res) => {
+          if (res.ok) {
+            verifiedAdminSessionId = res.adminId;
+            lastIssuedSecretNotice = `New One-Time Recovery Key: ${res.recoveryCode}`;
+            desktopAdminAuthMode = "login";
+            resetDesktopAdminOtpState();
+            showToast(res.message);
+          } else {
+            showToast(res.error, true);
+          }
+          render();
+        });
     } else if (e.target.id === "studentRegisterForm") {
       e.preventDefault();
       registerOrSignInCustomStudent({

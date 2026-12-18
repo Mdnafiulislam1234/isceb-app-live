@@ -3,4 +3,6 @@
     <string name="pending_approval_title">Pending ISCEB Admin Approval</string>
     <string name="pending_approval_summary">You can browse and view classes now, but class progress, tasks, exams, discussions, and certificates remain locked until an ISCEB Administrator approves your registration.</string>
     <string name="approved_student_badge">APPROVED ISCEB STUDENT • ACTIVE</string>
+    <string name="admin_otp_title">Fixed Official Mobile Verification</string>
+    <string name="admin_otp_locked_hint">Locked to this administrator\'s official mobile number for SMS OTP verification.</string>
 </resources>

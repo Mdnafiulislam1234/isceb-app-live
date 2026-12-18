@@ -114,6 +114,7 @@ class SupplyChainRepository(
             role = UserRole.ADMIN,
             organization = "ISCEB App Engineering",
             designation = "Developer of ISCEB App",
+            mobileNumber = "01740-415693",
             isVerified = true
         )
     )

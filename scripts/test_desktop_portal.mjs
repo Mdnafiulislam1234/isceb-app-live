@@ -36,6 +36,9 @@ import {
   createDesktopAdminAuthStore,
   getOrderedAdmins,
   getStudentSwitcherUsers,
+  normalizePhoneToE164,
+  officialAdminPhoneDisplay,
+  officialAdminPhoneE164,
   validateDesktopPasswordStrength
 } from "../public/desktop/desktop-auth.js";
 import { generateQrMatrix, renderQrSvg } from "../public/qr.js";
@@ -1185,5 +1188,63 @@ test("Pending student registration requires Admin Panel approval before progress
   assert.ok(appJs.includes("function adminSetStudentApproval("));
   assert.ok(appJs.includes('data-action="admin-approve-student"') && appJs.includes('data-action="admin-reject-student"'));
   assert.ok(appJs.includes("Pending Student Approvals") && appJs.includes("Approved ISCEB Students List"));
+});
+
+test("Desktop Web Portal enforces fixed official admin phone OTP allowlist for onboarding and password reset/format", async () => {
+  assert.equal(officialAdminPhoneDisplay(ADMIN_AMIRUL_ID), "01715-282905");
+  assert.equal(officialAdminPhoneE164(ADMIN_AMIRUL_ID), "+8801715282905");
+  assert.equal(officialAdminPhoneDisplay(ADMIN_NAFIUL_ID), "01740-415693");
+  assert.equal(officialAdminPhoneE164(ADMIN_NAFIUL_ID), "+8801740415693");
+  assert.equal(normalizePhoneToE164("01740-415693"), "+8801740415693");
+  assert.ok(validateDesktopPasswordStrength("01740-415693", ADMIN_NAFIUL_ID) !== null);
+
+  const mem = new Map();
+  const storage = { getItem: (k) => (mem.has(k) ? mem.get(k) : null), setItem: (k, v) => mem.set(k, v) };
+  const auth = createDesktopAdminAuthStore({ storage });
+
+  const summaries = auth.getSummaries();
+  assert.equal(summaries[0].mobileNumber, "01715-282905");
+  assert.equal(summaries[0].e164Phone, "+8801715282905");
+  assert.equal(summaries[1].mobileNumber, "01740-415693");
+  assert.equal(summaries[1].e164Phone, "+8801740415693");
+
+  // Setup Amirul with verified official phone OTP
+  const setup1 = await auth.setupInitialPassword(ADMIN_AMIRUL_ID, "BrbExecutive#91", "BrbExecutive#91", "", "+8801715282905");
+  assert.equal(setup1.ok, true);
+
+  // Reject wrong / unlisted phone for Nafiul setup
+  const badPhoneSetup = await auth.setupInitialPassword(ADMIN_NAFIUL_ID, "DevGuard!842", "DevGuard!842", "", "+8801999999999");
+  assert.equal(badPhoneSetup.ok, false);
+
+  // Verified Nafiul fixed phone (+8801740415693) authorizes setup directly without invite code
+  const okSetup2 = await auth.setupInitialPassword(ADMIN_NAFIUL_ID, "DevGuard!842", "DevGuard!842", "", "+8801740415693");
+  assert.equal(okSetup2.ok, true);
+
+  // Reset/format password rejects mismatched phone, accepts matching verified fixed phone
+  const badReset = await auth.resetPasswordWithRecoveryOrGoogle(
+    ADMIN_NAFIUL_ID,
+    "",
+    "",
+    "DevFormatted#99",
+    "DevFormatted#99",
+    "+8801715282905"
+  );
+  assert.equal(badReset.ok, false);
+
+  const okReset = await auth.resetPasswordWithRecoveryOrGoogle(
+    ADMIN_NAFIUL_ID,
+    "",
+    "",
+    "DevFormatted#99",
+    "DevFormatted#99",
+    "+8801740415693"
+  );
+  assert.equal(okReset.ok, true);
+  assert.equal((await auth.authenticate(ADMIN_NAFIUL_ID, "DevFormatted#99")).ok, true);
+
+  const appJs = fs.readFileSync("./public/desktop/app.js", "utf8");
+  assert.ok(appJs.includes('id="deskAdminFixedPhone"') && appJs.includes("readonly"));
+  assert.ok(appJs.includes("isceb-admin-otp-verifier"), "Phone OTP must run on isolated secondary FirebaseApp");
+  assert.ok(appJs.includes('data-action="send-admin-otp"') && appJs.includes('data-action="verify-admin-otp"'));
 });
 

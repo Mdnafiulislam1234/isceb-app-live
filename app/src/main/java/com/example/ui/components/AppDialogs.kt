@@ -110,6 +110,9 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import com.example.model.PendingUploadItem
+import com.example.ui.icons.PhoneAndroid
+import com.example.ui.icons.Verified
+import com.example.viewmodel.AdminPhoneOtpUiState
 import kotlinx.coroutines.launch
 
 private enum class AdminAuthMode { SIGN_IN, SETUP, RECOVER }
@@ -122,11 +125,12 @@ private fun defaultFallbackAdminSummaries(): List<AdminAuthSummary> = listOf(
         additionalRole = "Lead Trainer of ISCEB",
         organization = "Head of Supply Chain Management at BRB Group",
         email = "amirul.islam@isceb.org",
-        mobileNumber = "01715-282905",
+        mobileNumber = AdminAuthManager.officialPhoneDisplay(AdminAuthManager.ADMIN_AMIRUL_ID),
         status = AdminAccountStatus.PENDING_SETUP,
         hasPendingSetupInvite = false,
         failedAttempts = 0,
-        lockoutRemainingSeconds = 0L
+        lockoutRemainingSeconds = 0L,
+        officialPhoneE164 = AdminAuthManager.officialPhoneE164(AdminAuthManager.ADMIN_AMIRUL_ID)
     ),
     AdminAuthSummary(
         adminId = AdminAuthManager.ADMIN_NAFIUL_ID,
@@ -135,11 +139,12 @@ private fun defaultFallbackAdminSummaries(): List<AdminAuthSummary> = listOf(
         additionalRole = "",
         organization = "ISCEB App Engineering",
         email = "www.mdnafiulislam@gmail.com",
-        mobileNumber = "",
+        mobileNumber = AdminAuthManager.officialPhoneDisplay(AdminAuthManager.ADMIN_NAFIUL_ID),
         status = AdminAccountStatus.PENDING_SETUP,
         hasPendingSetupInvite = false,
         failedAttempts = 0,
-        lockoutRemainingSeconds = 0L
+        lockoutRemainingSeconds = 0L,
+        officialPhoneE164 = AdminAuthManager.officialPhoneE164(AdminAuthManager.ADMIN_NAFIUL_ID)
     )
 )
 
@@ -150,12 +155,16 @@ fun AdminLoginDialog(
     isAnyAdminConfigured: Boolean = false,
     cloudAuthEmail: String? = null,
     recoveryKeyNotice: String? = null,
+    otpState: AdminPhoneOtpUiState = AdminPhoneOtpUiState(),
     onDismiss: () -> Unit,
     onSignIn: (adminId: String, password: String) -> AdminAuthResult = { _, _ -> AdminAuthResult.Failure("Not configured") },
     onSetupPassword: (adminId: String, newPassword: String, confirmPassword: String, inviteToken: String) -> AdminAuthResult = { _, _, _, _ -> AdminAuthResult.Failure("Not configured") },
     onResetPassword: (adminId: String, recoveryCode: String, newPassword: String, confirmPassword: String) -> AdminAuthResult = { _, _, _, _ -> AdminAuthResult.Failure("Not configured") },
     onTriggerGoogleSignIn: () -> Unit = {},
-    onDismissRecoveryNotice: () -> Unit = {}
+    onDismissRecoveryNotice: () -> Unit = {},
+    onSendPhoneOtp: (adminId: String) -> Unit = {},
+    onVerifyPhoneOtp: (adminId: String, smsCode: String) -> Unit = { _, _ -> },
+    onResetPhoneOtp: (adminId: String) -> Unit = {}
 ) {
     val orderedAdmins = remember(adminSummaries) {
         val base = if (adminSummaries.isNotEmpty()) adminSummaries else defaultFallbackAdminSummaries()
@@ -180,7 +189,17 @@ fun AdminLoginDialog(
     var confirmPassword by remember { mutableStateOf("") }
     var inviteToken by remember { mutableStateOf("") }
     var recoveryCode by remember { mutableStateOf("") }
+    var otpCode by remember(selectedAdminId) { mutableStateOf("") }
+    var allowSetupOfflineFallback by remember(selectedAdminId) { mutableStateOf(false) }
     var authError by remember(selectedAdminId, mode) { mutableStateOf<String?>(null) }
+
+    val officialDisplay = remember(selectedSummary) {
+        selectedSummary.mobileNumber.ifBlank { AdminAuthManager.officialPhoneDisplay(selectedAdminId) }
+    }
+    val officialE164 = remember(selectedSummary) {
+        selectedSummary.officialPhoneE164.ifBlank { AdminAuthManager.officialPhoneE164(selectedAdminId) }
+    }
+    val isPhoneVerifiedForSelected = otpState.targetAdminId == selectedAdminId && otpState.isVerifiedForTarget
 
     AlertDialog(
         onDismissRequest = onDismiss,
@@ -264,7 +283,10 @@ fun AdminLoginDialog(
                                 confirmPassword = ""
                                 inviteToken = ""
                                 recoveryCode = ""
+                                otpCode = ""
+                                allowSetupOfflineFallback = false
                                 authError = null
+                                onResetPhoneOtp(admin.adminId)
                             }
                             .padding(8.dp)
                             .testTag(testTagName),
@@ -385,53 +407,115 @@ fun AdminLoginDialog(
                             TextButton(
                                 onClick = {
                                     mode = AdminAuthMode.RECOVER
+                                    otpCode = ""
                                     authError = null
+                                    onResetPhoneOtp(selectedAdminId)
                                 },
-                                modifier = Modifier.testTag("btn_admin_forgot_password")
+                                modifier = Modifier
+                                    .heightIn(min = 48.dp)
+                                    .testTag("btn_admin_forgot_password")
                             ) {
-                                Text("Forgot / Reset Password?", fontSize = 11.sp, color = GoldDark, fontWeight = FontWeight.SemiBold)
+                                Text(
+                                    text = "Reset / Format Password (SMS OTP)",
+                                    fontSize = 11.sp,
+                                    color = GoldDark,
+                                    fontWeight = FontWeight.SemiBold
+                                )
                             }
                         }
                     }
 
                     AdminAuthMode.SETUP -> {
                         val needsInvite = isAnyAdminConfigured
-                        Text(
-                            text = if (needsInvite) {
-                                "Second Admin Onboarding: Enter the single-use invite code generated by the active admin plus your private strong password."
-                            } else {
-                                "First-Time Admin Setup: Create a strong private password (min 8 chars with uppercase, lowercase, digit & special symbol)."
-                            },
-                            color = Color(0xFF334155),
-                            fontSize = 10.5.sp,
-                            lineHeight = 14.sp
-                        )
-                        Spacer(modifier = Modifier.height(8.dp))
+                        val isSetupUnlocked = isPhoneVerifiedForSelected ||
+                            (needsInvite && inviteToken.isNotBlank()) ||
+                            (!needsInvite && allowSetupOfflineFallback)
 
-                        if (needsInvite) {
+                        AdminPhoneOtpVerificationCard(
+                            selectedAdminId = selectedAdminId,
+                            officialDisplay = officialDisplay,
+                            officialE164 = officialE164,
+                            otpState = otpState,
+                            otpCode = otpCode,
+                            onOtpCodeChange = {
+                                otpCode = it.filter { ch -> ch.isDigit() }.take(6)
+                                authError = null
+                            },
+                            onSendOtp = { onSendPhoneOtp(selectedAdminId) },
+                            onVerifyOtp = { onVerifyPhoneOtp(selectedAdminId, otpCode) }
+                        )
+
+                        if (!needsInvite && !isPhoneVerifiedForSelected && !otpState.errorMessage.isNullOrBlank() && !allowSetupOfflineFallback) {
+                            Spacer(modifier = Modifier.height(6.dp))
+                            TextButton(
+                                onClick = { allowSetupOfflineFallback = true },
+                                modifier = Modifier.heightIn(min = 48.dp)
+                            ) {
+                                Text(
+                                    text = "Firebase SMS unavailable yet? Unlock First-Time Setup",
+                                    fontSize = 10.5.sp,
+                                    color = NavyPrimary,
+                                    fontWeight = FontWeight.SemiBold
+                                )
+                            }
+                        }
+
+                        if (needsInvite && !isPhoneVerifiedForSelected) {
+                            Spacer(modifier = Modifier.height(8.dp))
                             OutlinedTextField(
                                 value = inviteToken,
                                 onValueChange = {
                                     inviteToken = it
                                     authError = null
                                 },
-                                label = { Text("Single-Use Setup Invite Code") },
+                                label = { Text("Or Single-Use Co-Admin Invite Code") },
                                 singleLine = true,
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .testTag("input_admin_invite_token"),
                                 colors = OutlinedTextFieldDefaults.colors(focusedBorderColor = GoldMetallic)
                             )
-                            Spacer(modifier = Modifier.height(8.dp))
                         }
 
+                        Spacer(modifier = Modifier.height(8.dp))
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(8.dp))
+                                .background(if (isSetupUnlocked) Color(0xFFECFDF5) else Color(0xFFF8FAFC))
+                                .border(
+                                    width = 1.dp,
+                                    color = if (isSetupUnlocked) SuccessGreen.copy(alpha = 0.45f) else Color(0xFFE2E8F0),
+                                    shape = RoundedCornerShape(8.dp)
+                                )
+                                .padding(horizontal = 10.dp, vertical = 6.dp)
+                        ) {
+                            Text(
+                                text = if (isSetupUnlocked) {
+                                    "Step 2 Unlocked: Create your strong private password (min 8 chars with A-Z, a-z, 0-9 & symbol)."
+                                } else {
+                                    "Step 2 Locked: Verify SMS OTP sent to $officialDisplay above to unlock New Password setup."
+                                },
+                                color = if (isSetupUnlocked) Color(0xFF166534) else Color(0xFF475569),
+                                fontSize = 10.5.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                lineHeight = 14.sp
+                            )
+                        }
+
+                        Spacer(modifier = Modifier.height(8.dp))
                         OutlinedTextField(
                             value = newPassword,
                             onValueChange = {
                                 newPassword = it
                                 authError = null
                             },
-                            label = { Text("New Strong Password") },
+                            enabled = isSetupUnlocked,
+                            label = {
+                                Text(
+                                    if (isSetupUnlocked) "New Strong Password" else "Verify SMS OTP Above First"
+                                )
+                            },
                             singleLine = true,
                             visualTransformation = PasswordVisualTransformation(),
                             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
@@ -450,6 +534,7 @@ fun AdminLoginDialog(
                                 confirmPassword = it
                                 authError = null
                             },
+                            enabled = isSetupUnlocked,
                             label = { Text("Confirm Password") },
                             singleLine = true,
                             visualTransformation = PasswordVisualTransformation(),
@@ -462,43 +547,49 @@ fun AdminLoginDialog(
                     }
 
                     AdminAuthMode.RECOVER -> {
-                        Text(
-                            text = "Verified Password Reset: Sign in with ${selectedSummary.email} via Google OR enter your one-time recovery key.",
-                            color = Color(0xFF334155),
-                            fontSize = 10.5.sp,
-                            lineHeight = 14.sp
-                        )
-                        Spacer(modifier = Modifier.height(6.dp))
-                        OutlinedButton(
-                            onClick = onTriggerGoogleSignIn,
-                            modifier = Modifier.fillMaxWidth(),
-                            shape = RoundedCornerShape(8.dp)
-                        ) {
-                            Text(
-                                text = if (cloudAuthEmail.equals(selectedSummary.email, ignoreCase = true)) {
-                                    "Google Verified: $cloudAuthEmail"
-                                } else {
-                                    "Verify via Google Sign-In"
-                                },
-                                fontSize = 11.sp,
-                                fontWeight = FontWeight.Bold,
-                                color = NavyPrimary
-                            )
-                        }
-                        Spacer(modifier = Modifier.height(8.dp))
-                        OutlinedTextField(
-                            value = recoveryCode,
-                            onValueChange = {
-                                recoveryCode = it
+                        val isGoogleMatch = cloudAuthEmail.equals(selectedSummary.email, ignoreCase = true)
+                        val isRecoverUnlocked = isPhoneVerifiedForSelected || isGoogleMatch || recoveryCode.isNotBlank()
+
+                        AdminPhoneOtpVerificationCard(
+                            selectedAdminId = selectedAdminId,
+                            officialDisplay = officialDisplay,
+                            officialE164 = officialE164,
+                            otpState = otpState,
+                            otpCode = otpCode,
+                            onOtpCodeChange = {
+                                otpCode = it.filter { ch -> ch.isDigit() }.take(6)
                                 authError = null
                             },
-                            label = { Text("One-Time Recovery Key (if not using Google)") },
-                            singleLine = true,
+                            onSendOtp = { onSendPhoneOtp(selectedAdminId) },
+                            onVerifyOtp = { onVerifyPhoneOtp(selectedAdminId, otpCode) }
+                        )
+
+                        Spacer(modifier = Modifier.height(8.dp))
+                        Box(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .testTag("input_admin_recovery_code"),
-                            colors = OutlinedTextFieldDefaults.colors(focusedBorderColor = GoldMetallic)
-                        )
+                                .clip(RoundedCornerShape(8.dp))
+                                .background(if (isRecoverUnlocked) Color(0xFFECFDF5) else Color(0xFFF8FAFC))
+                                .border(
+                                    width = 1.dp,
+                                    color = if (isRecoverUnlocked) SuccessGreen.copy(alpha = 0.45f) else Color(0xFFE2E8F0),
+                                    shape = RoundedCornerShape(8.dp)
+                                )
+                                .padding(horizontal = 10.dp, vertical = 6.dp)
+                        ) {
+                            Text(
+                                text = if (isRecoverUnlocked) {
+                                    "Identity Confirmed: Enter your new password below to reset & format your old password."
+                                } else {
+                                    "Verify SMS OTP ($officialDisplay), Google (${selectedSummary.email}), or Recovery Key to unlock password reset."
+                                },
+                                color = if (isRecoverUnlocked) Color(0xFF166534) else Color(0xFF475569),
+                                fontSize = 10.5.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                lineHeight = 14.sp
+                            )
+                        }
+
                         Spacer(modifier = Modifier.height(8.dp))
                         OutlinedTextField(
                             value = newPassword,
@@ -506,7 +597,12 @@ fun AdminLoginDialog(
                                 newPassword = it
                                 authError = null
                             },
-                            label = { Text("New Strong Password") },
+                            enabled = isRecoverUnlocked,
+                            label = {
+                                Text(
+                                    if (isRecoverUnlocked) "New Strong Password" else "Verify SMS OTP Above First"
+                                )
+                            },
                             singleLine = true,
                             visualTransformation = PasswordVisualTransformation(),
                             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
@@ -522,6 +618,7 @@ fun AdminLoginDialog(
                                 confirmPassword = it
                                 authError = null
                             },
+                            enabled = isRecoverUnlocked,
                             label = { Text("Confirm New Password") },
                             singleLine = true,
                             visualTransformation = PasswordVisualTransformation(),
@@ -531,7 +628,54 @@ fun AdminLoginDialog(
                                 .testTag("input_admin_reset_confirm_password"),
                             colors = OutlinedTextFieldDefaults.colors(focusedBorderColor = GoldMetallic)
                         )
-                        TextButton(onClick = { mode = AdminAuthMode.SIGN_IN; authError = null }) {
+
+                        if (!isPhoneVerifiedForSelected) {
+                            Spacer(modifier = Modifier.height(10.dp))
+                            Text(
+                                text = "Alternative Backup Methods (if SMS is unavailable):",
+                                color = Color(0xFF475569),
+                                fontSize = 10.sp,
+                                fontWeight = FontWeight.SemiBold
+                            )
+                            Spacer(modifier = Modifier.height(4.dp))
+                            OutlinedButton(
+                                onClick = onTriggerGoogleSignIn,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .heightIn(min = 48.dp),
+                                shape = RoundedCornerShape(8.dp)
+                            ) {
+                                Text(
+                                    text = if (isGoogleMatch) {
+                                        "Google Verified: $cloudAuthEmail"
+                                    } else {
+                                        "Verify via Google (${selectedSummary.email})"
+                                    },
+                                    fontSize = 11.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    color = NavyPrimary
+                                )
+                            }
+                            Spacer(modifier = Modifier.height(6.dp))
+                            OutlinedTextField(
+                                value = recoveryCode,
+                                onValueChange = {
+                                    recoveryCode = it
+                                    authError = null
+                                },
+                                label = { Text("Or One-Time Recovery Key") },
+                                singleLine = true,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .testTag("input_admin_recovery_code"),
+                                colors = OutlinedTextFieldDefaults.colors(focusedBorderColor = GoldMetallic)
+                            )
+                        }
+
+                        TextButton(
+                            onClick = { mode = AdminAuthMode.SIGN_IN; authError = null },
+                            modifier = Modifier.heightIn(min = 48.dp)
+                        ) {
                             Text("Back to Password Sign In", fontSize = 11.sp, color = NavyPrimary)
                         }
                     }
@@ -574,24 +718,211 @@ fun AdminLoginDialog(
                     containerColor = NavyPrimary,
                     contentColor = GoldMetallic
                 ),
-                modifier = Modifier.testTag("btn_confirm_admin_login")
+                modifier = Modifier
+                    .heightIn(min = 48.dp)
+                    .testTag("btn_confirm_admin_login")
             ) {
                 Text(
                     text = when (mode) {
                         AdminAuthMode.SIGN_IN -> "Login as Admin"
                         AdminAuthMode.SETUP -> "Create Admin Password"
-                        AdminAuthMode.RECOVER -> "Reset & Login"
+                        AdminAuthMode.RECOVER -> "Reset & Format Password"
                     },
                     fontWeight = FontWeight.Bold
                 )
             }
         },
         dismissButton = {
-            TextButton(onClick = onDismiss) {
+            TextButton(
+                onClick = onDismiss,
+                modifier = Modifier.heightIn(min = 48.dp)
+            ) {
                 Text("Cancel", color = Color(0xFF6B7F96))
             }
         }
     )
+}
+
+@Composable
+private fun AdminPhoneOtpVerificationCard(
+    selectedAdminId: String,
+    officialDisplay: String,
+    officialE164: String,
+    otpState: AdminPhoneOtpUiState,
+    otpCode: String,
+    onOtpCodeChange: (String) -> Unit,
+    onSendOtp: () -> Unit,
+    onVerifyOtp: () -> Unit
+) {
+    val isSameTarget = otpState.targetAdminId == selectedAdminId
+    val isVerified = isSameTarget && otpState.isVerifiedForTarget
+    val hasCodeSent = isSameTarget && otpState.verificationId.isNotBlank()
+    val cooldown = if (isSameTarget) otpState.cooldownSeconds else 0
+
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(10.dp))
+            .background(if (isVerified) Color(0xFFECFDF5) else Color(0xFFF0F7FF))
+            .border(
+                width = 1.dp,
+                color = if (isVerified) SuccessGreen.copy(alpha = 0.55f) else Color(0xFFBFDBFE),
+                shape = RoundedCornerShape(10.dp)
+            )
+            .padding(10.dp)
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween
+        ) {
+            Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.weight(1f)) {
+                Icon(
+                    imageVector = if (isVerified) Icons.Default.Verified else Icons.Default.PhoneAndroid,
+                    contentDescription = null,
+                    tint = if (isVerified) SuccessGreen else NavyPrimary,
+                    modifier = Modifier.size(18.dp)
+                )
+                Spacer(modifier = Modifier.width(6.dp))
+                Text(
+                    text = "Step 1: Fixed Official Mobile Verification",
+                    fontSize = 11.5.sp,
+                    fontWeight = FontWeight.Bold,
+                    color = NavyPrimary
+                )
+            }
+            Box(
+                modifier = Modifier
+                    .clip(RoundedCornerShape(6.dp))
+                    .background(if (isVerified) Color(0xFFDCFCE7) else Color(0xFFE0E7FF))
+                    .padding(horizontal = 6.dp, vertical = 2.dp)
+            ) {
+                Text(
+                    text = if (isVerified) "VERIFIED" else "FIXED",
+                    fontSize = 8.5.sp,
+                    fontWeight = FontWeight.Bold,
+                    color = if (isVerified) Color(0xFF166534) else NavyPrimary
+                )
+            }
+        }
+
+        Spacer(modifier = Modifier.height(6.dp))
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(8.dp))
+                .background(Color.White)
+                .border(1.dp, Color(0xFFCBD5E1), RoundedCornerShape(8.dp))
+                .padding(horizontal = 10.dp, vertical = 8.dp)
+        ) {
+            Column {
+                Text(
+                    text = "$officialDisplay  •  $officialE164",
+                    fontSize = 13.sp,
+                    fontWeight = FontWeight.ExtraBold,
+                    color = NavyPrimary,
+                    fontFamily = FontFamily.Monospace,
+                    modifier = Modifier.testTag("text_admin_fixed_phone")
+                )
+                Text(
+                    text = "Locked to this admin's official number — OTP cannot be sent to any other number.",
+                    fontSize = 9.5.sp,
+                    color = Color(0xFF64748B)
+                )
+            }
+        }
+
+        if (isVerified) {
+            Spacer(modifier = Modifier.height(6.dp))
+            Text(
+                text = "Verified $officialDisplay via Firebase SMS OTP.",
+                fontSize = 11.sp,
+                fontWeight = FontWeight.Bold,
+                color = Color(0xFF166534),
+                modifier = Modifier.testTag("badge_admin_otp_verified")
+            )
+        } else {
+            Spacer(modifier = Modifier.height(8.dp))
+            Button(
+                onClick = onSendOtp,
+                enabled = !otpState.isSending && cooldown == 0,
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = NavyPrimary,
+                    contentColor = Color.White
+                ),
+                shape = RoundedCornerShape(8.dp),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(min = 48.dp)
+                    .testTag("btn_admin_send_otp")
+            ) {
+                Text(
+                    text = when {
+                        otpState.isSending -> "Sending Verification SMS..."
+                        cooldown > 0 -> "Resend OTP to $officialDisplay (${cooldown}s)"
+                        hasCodeSent -> "Resend SMS OTP to $officialDisplay"
+                        else -> "Send Verification SMS (OTP)"
+                    },
+                    fontSize = 11.5.sp,
+                    fontWeight = FontWeight.Bold
+                )
+            }
+
+            if (hasCodeSent) {
+                Spacer(modifier = Modifier.height(8.dp))
+                OutlinedTextField(
+                    value = otpCode,
+                    onValueChange = onOtpCodeChange,
+                    label = { Text("Enter 6-Digit SMS OTP Code") },
+                    singleLine = true,
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("input_admin_otp_code"),
+                    colors = OutlinedTextFieldDefaults.colors(focusedBorderColor = GoldMetallic)
+                )
+                Spacer(modifier = Modifier.height(6.dp))
+                Button(
+                    onClick = onVerifyOtp,
+                    enabled = !otpState.isVerifying && otpCode.length >= 6,
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = GoldMetallic,
+                        contentColor = NavyDark
+                    ),
+                    shape = RoundedCornerShape(8.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(min = 48.dp)
+                        .testTag("btn_admin_verify_otp")
+                ) {
+                    Text(
+                        text = if (otpState.isVerifying) "Verifying OTP..." else "Verify OTP Code",
+                        fontSize = 11.5.sp,
+                        fontWeight = FontWeight.Bold
+                    )
+                }
+            }
+        }
+
+        if (isSameTarget && !otpState.statusMessage.isNullOrBlank()) {
+            Spacer(modifier = Modifier.height(6.dp))
+            Text(
+                text = otpState.statusMessage.orEmpty(),
+                fontSize = 10.5.sp,
+                color = if (isVerified) Color(0xFF166534) else NavyPrimary,
+                fontWeight = FontWeight.SemiBold
+            )
+        }
+        if (isSameTarget && !otpState.errorMessage.isNullOrBlank()) {
+            Spacer(modifier = Modifier.height(6.dp))
+            Text(
+                text = otpState.errorMessage.orEmpty(),
+                fontSize = 10.5.sp,
+                color = DangerRed,
+                fontWeight = FontWeight.SemiBold
+            )
+        }
+    }
 }
 
 // ======================= CREATE / EDIT MODULE DIALOG =======================

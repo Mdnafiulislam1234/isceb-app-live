@@ -215,6 +215,7 @@ fun MainAppContent(viewModel: SupplyChainViewModel) {
     val isAnyAdminConfigured by viewModel.isAnyAdminConfigured.collectAsStateWithLifecycle()
     val latestRecoveryKeyNotice by viewModel.latestRecoveryKeyNotice.collectAsStateWithLifecycle()
     val latestCoAdminInviteNotice by viewModel.latestCoAdminInviteNotice.collectAsStateWithLifecycle()
+    val adminPhoneOtpState by viewModel.adminPhoneOtpState.collectAsStateWithLifecycle()
     val previewPdfMedia by viewModel.previewPdfMedia.collectAsStateWithLifecycle()
     val previewImageMedia by viewModel.previewImageMedia.collectAsStateWithLifecycle()
     val previewVideoMedia by viewModel.previewVideoMedia.collectAsStateWithLifecycle()
@@ -1237,7 +1238,11 @@ fun MainAppContent(viewModel: SupplyChainViewModel) {
             isAnyAdminConfigured = isAnyAdminConfigured,
             cloudAuthEmail = cloudAuthUser?.email,
             recoveryKeyNotice = latestRecoveryKeyNotice,
-            onDismiss = { viewModel.showAdminLoginDialog.value = false },
+            otpState = adminPhoneOtpState,
+            onDismiss = {
+                viewModel.resetAdminPhoneOtpState()
+                viewModel.showAdminLoginDialog.value = false
+            },
             onSignIn = { adminId, password -> viewModel.authenticateAdmin(adminId, password) },
             onSetupPassword = { adminId, newPw, confirmPw, invite ->
                 viewModel.setupInitialAdminPassword(adminId, newPw, confirmPw, invite)
@@ -1246,7 +1251,10 @@ fun MainAppContent(viewModel: SupplyChainViewModel) {
                 viewModel.resetAdminPasswordWithVerification(adminId, recoveryCode, newPw, confirmPw)
             },
             onTriggerGoogleSignIn = triggerGoogleSignIn,
-            onDismissRecoveryNotice = { viewModel.dismissRecoveryKeyNotice() }
+            onDismissRecoveryNotice = { viewModel.dismissRecoveryKeyNotice() },
+            onSendPhoneOtp = { adminId -> viewModel.sendAdminPhoneOtp(adminId, context.findActivity()) },
+            onVerifyPhoneOtp = { adminId, code -> viewModel.verifyAdminPhoneOtp(adminId, code) },
+            onResetPhoneOtp = { adminId -> viewModel.resetAdminPhoneOtpState(adminId) }
         )
     }
 

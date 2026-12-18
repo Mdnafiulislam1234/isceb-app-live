@@ -1252,7 +1252,9 @@ fun MainAppContent(viewModel: SupplyChainViewModel) {
             },
             onTriggerGoogleSignIn = triggerGoogleSignIn,
             onDismissRecoveryNotice = { viewModel.dismissRecoveryKeyNotice() },
-            onSendPhoneOtp = { adminId -> viewModel.sendAdminPhoneOtp(adminId, context.findActivity()) },
+            onSendPhoneOtp = { adminId, enteredPhone ->
+                viewModel.sendAdminPhoneOtp(adminId, enteredPhone, context.findActivity())
+            },
             onVerifyPhoneOtp = { adminId, code -> viewModel.verifyAdminPhoneOtp(adminId, code) },
             onResetPhoneOtp = { adminId -> viewModel.resetAdminPhoneOtpState(adminId) }
         )

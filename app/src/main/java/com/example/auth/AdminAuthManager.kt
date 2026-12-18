@@ -66,6 +66,34 @@ class AdminAuthManager(
     private val timeProvider: () -> Long = { System.currentTimeMillis() }
 ) {
 
+    init {
+        migrateLegacyPreOtpCredentialsIfNeeded()
+    }
+
+    private fun migrateLegacyPreOtpCredentialsIfNeeded() {
+        val currentEpoch = prefs.getInt(KEY_CREDENTIAL_EPOCH, 0)
+        if (currentEpoch < CURRENT_CREDENTIAL_EPOCH) {
+            val editor = prefs.edit()
+            for (id in listOf(ADMIN_AMIRUL_ID, ADMIN_NAFIUL_ID)) {
+                editor.remove(keySalt(id))
+                    .remove(keyHash(id))
+                    .remove(keyRecoverySalt(id))
+                    .remove(keyRecoveryHash(id))
+                    .remove(keyInviteSalt(id))
+                    .remove(keyInviteHash(id))
+                    .remove(keyInviteExpires(id))
+                    .remove(keyFailedAttempts(id))
+                    .remove(keyLockoutUntil(id))
+            }
+            editor.remove(KEY_SESSION_ADMIN_ID)
+                .remove(KEY_SESSION_TOKEN)
+                .remove(KEY_SESSION_MAC)
+                .remove(KEY_SESSION_EXPIRES_AT)
+                .putInt(KEY_CREDENTIAL_EPOCH, CURRENT_CREDENTIAL_EPOCH)
+                .apply()
+        }
+    }
+
     fun getOrderedAdminIds(): List<String> = listOf(ADMIN_AMIRUL_ID, ADMIN_NAFIUL_ID)
 
     fun isAnyAdminConfigured(): Boolean {
@@ -645,12 +673,20 @@ class AdminAuthManager(
         private const val KEY_SESSION_MAC = "admin_session_mac"
         private const val KEY_SESSION_EXPIRES_AT = "admin_session_expires_at"
         private const val KEY_DEVICE_SESSION_PEPPER = "admin_device_session_pepper"
+        private const val KEY_CREDENTIAL_EPOCH = "admin_auth_credential_epoch"
+        private const val CURRENT_CREDENTIAL_EPOCH = 2
 
         private val secureRandom = SecureRandom()
 
         fun officialPhoneDisplay(adminId: String): String = when (adminId) {
             ADMIN_AMIRUL_ID -> "01715-282905"
             ADMIN_NAFIUL_ID -> "01740-415693"
+            else -> ""
+        }
+
+        fun officialPhoneMaskedHint(adminId: String): String = when (adminId) {
+            ADMIN_AMIRUL_ID -> "017**-***905"
+            ADMIN_NAFIUL_ID -> "017**-***693"
             else -> ""
         }
 

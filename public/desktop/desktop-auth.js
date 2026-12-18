@@ -7,7 +7,8 @@
 export const ADMIN_AMIRUL_ID = "admin-2";
 export const ADMIN_NAFIUL_ID = "admin-1";
 export const ORDERED_ADMIN_IDS = [ADMIN_AMIRUL_ID, ADMIN_NAFIUL_ID];
-export const DESKTOP_AUTH_STORAGE_KEY = "isceb_desktop_admin_auth_v1";
+export const DESKTOP_AUTH_STORAGE_KEY = "isceb_desktop_admin_auth_otp_v2";
+const LEGACY_DESKTOP_AUTH_KEYS = ["isceb_desktop_admin_auth_v1"];
 
 const PBKDF2_ITERATIONS = 100000;
 const MAX_FAILED_ATTEMPTS = 5;
@@ -164,6 +165,12 @@ export function officialAdminPhoneE164(adminId) {
   return "";
 }
 
+export function officialAdminPhoneMaskedHint(adminId) {
+  if (adminId === ADMIN_AMIRUL_ID) return "017**-***905";
+  if (adminId === ADMIN_NAFIUL_ID) return "017**-***693";
+  return "";
+}
+
 export function normalizePhoneToE164(rawPhone) {
   const cleaned = String(rawPhone || "").trim().replace(/[\s\-()]/g, "");
   if (!cleaned) return "";
@@ -174,6 +181,17 @@ export function normalizePhoneToE164(rawPhone) {
 }
 
 export function createDesktopAdminAuthStore({ storage = globalThis.localStorage, nowFn = () => Date.now() } = {}) {
+  // Purge legacy pre-OTP stored passwords so every admin (including Developer) must onboard via Phone OTP
+  try {
+    for (const legacyKey of LEGACY_DESKTOP_AUTH_KEYS) {
+      if (typeof storage?.removeItem === "function") {
+        storage.removeItem(legacyKey);
+      } else if (storage?.getItem?.(legacyKey)) {
+        storage?.setItem?.(legacyKey, "");
+      }
+    }
+  } catch (_) {}
+
   function readStore() {
     try {
       const raw = storage?.getItem?.(DESKTOP_AUTH_STORAGE_KEY);

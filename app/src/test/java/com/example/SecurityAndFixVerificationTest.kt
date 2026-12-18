@@ -535,9 +535,30 @@ class SecurityAndFixVerificationTest {
     }
 
     @Test
-    fun `admin login dialog displays fixed official phones and unlocks password input only after otp verification`() {
+    fun `legacy pre-otp developer and founder passwords and sessions are automatically purged on startup`() {
+        val prefs = context.getSharedPreferences("test_admin_auth_prefs", Context.MODE_PRIVATE)
+        prefs.edit()
+            .putString("admin_auth_salt_admin-1", "deadbeef")
+            .putString("admin_auth_hash_admin-1", "cafebabe")
+            .putString("admin_session_admin_id", AdminAuthManager.ADMIN_NAFIUL_ID)
+            .putString("admin_session_token", "legacy-token")
+            .putInt("admin_auth_credential_epoch", 1)
+            .commit()
+
+        val auth = AdminAuthManager(prefs)
+        assertFalse("Legacy Developer password must be cleared so OTP setup is required", auth.isAdminConfigured(AdminAuthManager.ADMIN_NAFIUL_ID))
+        assertFalse(auth.isAdminConfigured(AdminAuthManager.ADMIN_AMIRUL_ID))
+        assertFalse(auth.isAnyAdminConfigured())
+        assertNull(auth.getValidatedSessionAdminId())
+        assertEquals("017**-***905", AdminAuthManager.officialPhoneMaskedHint(AdminAuthManager.ADMIN_AMIRUL_ID))
+        assertEquals("017**-***693", AdminAuthManager.officialPhoneMaskedHint(AdminAuthManager.ADMIN_NAFIUL_ID))
+        assertTrue(auth.authenticate(AdminAuthManager.ADMIN_NAFIUL_ID, "LegacyPass#1") is AdminAuthResult.Failure)
+    }
+
+    @Test
+    fun `admin login dialog displays masked phone hints requires phone input and unlocks password only after otp verification`() {
         val summaries = repository.adminAuthManager.getAdminSummaries()
-        var currentOtpState = androidx.compose.runtime.mutableStateOf(AdminPhoneOtpUiState())
+        val currentOtpState = androidx.compose.runtime.mutableStateOf(AdminPhoneOtpUiState())
 
         composeTestRule.setContent {
             MyApplicationTheme {
@@ -551,21 +572,25 @@ class SecurityAndFixVerificationTest {
         }
         composeTestRule.waitForIdle()
 
-        // Default Amirul card displays locked phone 01715-282905 and keeps new password disabled until OTP verified
+        // Default Amirul card displays masked hint 017**-***905, empty phone input, and disabled new password
         composeTestRule.onNodeWithTag("text_admin_fixed_phone")
             .performScrollTo()
             .assertIsDisplayed()
-            .assertTextContains("01715-282905", substring = true)
+            .assertTextContains("017**-***905", substring = true)
+        composeTestRule.onNodeWithTag("input_admin_phone_number")
+            .performScrollTo()
+            .assertIsDisplayed()
         composeTestRule.onNodeWithTag("btn_admin_send_otp").performScrollTo().assertIsDisplayed()
         composeTestRule.onNodeWithTag("input_admin_new_password").performScrollTo().assertIsNotEnabled()
 
-        // Switch to Nafiul card -> fixed phone updates to 01740-415693
+        // Switch to Nafiul card -> masked hint updates to 017**-***693
         composeTestRule.onNodeWithTag("card_select_admin_1").performScrollTo().performClick()
         composeTestRule.waitForIdle()
         composeTestRule.onNodeWithTag("text_admin_fixed_phone")
             .performScrollTo()
             .assertIsDisplayed()
-            .assertTextContains("01740-415693", substring = true)
+            .assertTextContains("017**-***693", substring = true)
+        composeTestRule.onNodeWithTag("input_admin_phone_number").performScrollTo().assertIsDisplayed()
         composeTestRule.onNodeWithTag("input_admin_new_password").performScrollTo().assertIsNotEnabled()
 
         // Once Firebase SMS OTP verifies +8801740415693, Step 2 password input unlocks cleanly

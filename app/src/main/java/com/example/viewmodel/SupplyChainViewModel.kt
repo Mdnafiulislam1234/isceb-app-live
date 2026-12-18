@@ -2009,8 +2009,9 @@ class SupplyChainViewModel(application: Application) : AndroidViewModel(applicat
         }
     }
 
-    fun sendAdminPhoneOtp(adminId: String, activity: Activity?) {
+    fun sendAdminPhoneOtp(adminId: String, enteredPhone: String, activity: Activity?) {
         val expectedDisplay = com.example.auth.AdminAuthManager.officialPhoneDisplay(adminId)
+        val expectedMasked = com.example.auth.AdminAuthManager.officialPhoneMaskedHint(adminId).ifBlank { expectedDisplay }
         val expectedE164 = com.example.auth.AdminAuthManager.officialPhoneE164(adminId)
         if (expectedE164.isBlank()) {
             _adminPhoneOtpState.value = AdminPhoneOtpUiState(
@@ -2019,10 +2020,30 @@ class SupplyChainViewModel(application: Application) : AndroidViewModel(applicat
             )
             return
         }
+        val trimmedInput = enteredPhone.trim()
+        if (trimmedInput.isBlank()) {
+            _adminPhoneOtpState.value = AdminPhoneOtpUiState(
+                targetAdminId = adminId,
+                officialPhoneDisplay = expectedMasked,
+                officialPhoneE164 = expectedE164,
+                errorMessage = "Enter your assigned official mobile number ($expectedMasked) first."
+            )
+            return
+        }
+        val normalizedInput = com.example.auth.AdminAuthManager.normalizePhoneToE164(trimmedInput)
+        if (normalizedInput != expectedE164) {
+            _adminPhoneOtpState.value = AdminPhoneOtpUiState(
+                targetAdminId = adminId,
+                officialPhoneDisplay = expectedMasked,
+                officialPhoneE164 = expectedE164,
+                errorMessage = "Entered number does not match $expectedMasked for this administrator. OTP can only be sent to their assigned official number."
+            )
+            return
+        }
         if (activity == null) {
             _adminPhoneOtpState.value = AdminPhoneOtpUiState(
                 targetAdminId = adminId,
-                officialPhoneDisplay = expectedDisplay,
+                officialPhoneDisplay = expectedMasked,
                 officialPhoneE164 = expectedE164,
                 errorMessage = "Active screen context is required for SMS OTP verification."
             )
@@ -2032,7 +2053,7 @@ class SupplyChainViewModel(application: Application) : AndroidViewModel(applicat
         if (otpAuth == null) {
             _adminPhoneOtpState.value = AdminPhoneOtpUiState(
                 targetAdminId = adminId,
-                officialPhoneDisplay = expectedDisplay,
+                officialPhoneDisplay = expectedMasked,
                 officialPhoneE164 = expectedE164,
                 errorMessage = "Firebase SMS verification is not initialized."
             )
@@ -2044,10 +2065,10 @@ class SupplyChainViewModel(application: Application) : AndroidViewModel(applicat
 
         _adminPhoneOtpState.value = AdminPhoneOtpUiState(
             targetAdminId = adminId,
-            officialPhoneDisplay = expectedDisplay,
+            officialPhoneDisplay = expectedMasked,
             officialPhoneE164 = expectedE164,
             isSending = true,
-            statusMessage = "Sending SMS verification code to $expectedDisplay ($expectedE164)..."
+            statusMessage = "Sending SMS verification code to $expectedMasked..."
         )
 
         val callbacks = object : PhoneAuthProvider.OnVerificationStateChangedCallbacks() {
@@ -2072,7 +2093,7 @@ class SupplyChainViewModel(application: Application) : AndroidViewModel(applicat
                             _adminPhoneOtpState.value = _adminPhoneOtpState.value.copy(
                                 isSending = false,
                                 isVerifying = false,
-                                errorMessage = "Verified number did not match $expectedDisplay."
+                                errorMessage = "Verified number did not match $expectedMasked."
                             )
                         }
                     }
@@ -2107,13 +2128,13 @@ class SupplyChainViewModel(application: Application) : AndroidViewModel(applicat
                 adminOtpResendToken = token
                 _adminPhoneOtpState.value = _adminPhoneOtpState.value.copy(
                     targetAdminId = adminId,
-                    officialPhoneDisplay = expectedDisplay,
+                    officialPhoneDisplay = expectedMasked,
                     officialPhoneE164 = expectedE164,
                     verificationId = verificationId,
                     isSending = false,
                     cooldownSeconds = 60,
                     errorMessage = null,
-                    statusMessage = "SMS OTP sent to $expectedDisplay ($expectedE164). Enter the 6-digit code below."
+                    statusMessage = "SMS OTP sent to $expectedMasked. Enter the 6-digit code below."
                 )
                 adminOtpCooldownJob?.cancel()
                 adminOtpCooldownJob = viewModelScope.launch {
@@ -2139,14 +2160,15 @@ class SupplyChainViewModel(application: Application) : AndroidViewModel(applicat
     fun verifyAdminPhoneOtp(adminId: String, smsCode: String) {
         val state = _adminPhoneOtpState.value
         val expectedDisplay = com.example.auth.AdminAuthManager.officialPhoneDisplay(adminId)
+        val expectedMasked = com.example.auth.AdminAuthManager.officialPhoneMaskedHint(adminId).ifBlank { expectedDisplay }
         val expectedE164 = com.example.auth.AdminAuthManager.officialPhoneE164(adminId)
         val cleanCode = smsCode.trim()
         if (state.targetAdminId != adminId || state.verificationId.isBlank()) {
-            _adminPhoneOtpState.value = state.copy(errorMessage = "Send an SMS OTP to $expectedDisplay first.")
+            _adminPhoneOtpState.value = state.copy(errorMessage = "Enter your number and send SMS OTP for $expectedMasked first.")
             return
         }
         if (cleanCode.length < 6) {
-            _adminPhoneOtpState.value = state.copy(errorMessage = "Enter the complete 6-digit verification code sent to $expectedDisplay.")
+            _adminPhoneOtpState.value = state.copy(errorMessage = "Enter the complete 6-digit verification code sent to $expectedMasked.")
             return
         }
         val otpAuth = getOrInitAdminOtpFirebaseAuth()
@@ -2175,7 +2197,7 @@ class SupplyChainViewModel(application: Application) : AndroidViewModel(applicat
                 } else {
                     _adminPhoneOtpState.value = _adminPhoneOtpState.value.copy(
                         isVerifying = false,
-                        errorMessage = "Phone verification mismatch with $expectedDisplay."
+                        errorMessage = "Phone verification mismatch with $expectedMasked."
                     )
                 }
             }
@@ -2183,7 +2205,7 @@ class SupplyChainViewModel(application: Application) : AndroidViewModel(applicat
                 val raw = err.message.orEmpty()
                 val friendly = when {
                     raw.contains("INVALID_VERIFICATION_CODE", ignoreCase = true) ->
-                        "Incorrect 6-digit OTP code. Please check the SMS sent to $expectedDisplay."
+                        "Incorrect 6-digit OTP code. Please check the SMS sent to $expectedMasked."
                     raw.contains("SESSION_EXPIRED", ignoreCase = true) ->
                         "OTP code expired. Tap 'Send SMS OTP' to receive a new code."
                     else -> err.localizedMessage ?: "OTP verification failed."

@@ -36,7 +36,8 @@ import {
   getStudentSwitcherUsers,
   normalizePhoneToE164,
   officialAdminPhoneDisplay,
-  officialAdminPhoneE164
+  officialAdminPhoneE164,
+  officialAdminPhoneMaskedHint
 } from "./desktop-auth.js";
 
 const STORAGE_KEY = "isceb_desktop_workspace_v15";
@@ -312,6 +313,7 @@ let adminOtpState = {
   targetAdminId: "",
   officialDisplay: "",
   officialE164: "",
+  enteredPhone: "",
   confirmationResult: null,
   verifiedPhoneE164: "",
   isSending: false,
@@ -5213,6 +5215,7 @@ function resetDesktopAdminOtpState(targetAdminId = "") {
     targetAdminId,
     officialDisplay: targetAdminId ? officialAdminPhoneDisplay(targetAdminId) : "",
     officialE164: targetAdminId ? officialAdminPhoneE164(targetAdminId) : "",
+    enteredPhone: "",
     confirmationResult: null,
     verifiedPhoneE164: "",
     isSending: false,
@@ -5235,13 +5238,46 @@ function getOrInitDesktopOtpAuth(fb) {
 
 async function sendDesktopAdminPhoneOtp(adminId) {
   const expectedDisplay = officialAdminPhoneDisplay(adminId);
+  const expectedMasked = officialAdminPhoneMaskedHint(adminId) || expectedDisplay;
   const expectedE164 = officialAdminPhoneE164(adminId);
+  const inputEl = document.getElementById("deskAdminPhoneInput");
+  const enteredRaw = String(inputEl ? inputEl.value : adminOtpState.enteredPhone || "").trim();
+
   if (!expectedE164) {
     adminOtpState = {
       ...adminOtpState,
       targetAdminId: adminId,
+      enteredPhone: enteredRaw,
       errorMessage: "No fixed official phone number is configured for this administrator."
     };
+    render();
+    return;
+  }
+
+  if (!enteredRaw) {
+    adminOtpState = {
+      ...adminOtpState,
+      targetAdminId: adminId,
+      officialDisplay: expectedDisplay,
+      officialE164: expectedE164,
+      enteredPhone: "",
+      errorMessage: `Enter your assigned official mobile number (${expectedMasked}) first.`
+    };
+    showToast(adminOtpState.errorMessage, true);
+    render();
+    return;
+  }
+
+  if (normalizePhoneToE164(enteredRaw) !== expectedE164) {
+    adminOtpState = {
+      ...adminOtpState,
+      targetAdminId: adminId,
+      officialDisplay: expectedDisplay,
+      officialE164: expectedE164,
+      enteredPhone: enteredRaw,
+      errorMessage: `Entered number does not match ${expectedMasked} for this administrator. OTP can only be sent to their assigned official number.`
+    };
+    showToast(adminOtpState.errorMessage, true);
     render();
     return;
   }
@@ -5251,9 +5287,10 @@ async function sendDesktopAdminPhoneOtp(adminId) {
     targetAdminId: adminId,
     officialDisplay: expectedDisplay,
     officialE164: expectedE164,
+    enteredPhone: enteredRaw,
     isSending: true,
     errorMessage: "",
-    statusMessage: `Sending SMS verification code to ${expectedDisplay} (${expectedE164})...`
+    statusMessage: `Sending SMS verification code to ${expectedMasked}...`
   };
   render();
 
@@ -5283,11 +5320,12 @@ async function sendDesktopAdminPhoneOtp(adminId) {
       targetAdminId: adminId,
       officialDisplay: expectedDisplay,
       officialE164: expectedE164,
+      enteredPhone: enteredRaw,
       confirmationResult: confirmation,
       isSending: false,
       cooldownSeconds: 60,
       errorMessage: "",
-      statusMessage: `SMS OTP sent to ${expectedDisplay} (${expectedE164}). Enter the 6-digit code below.`
+      statusMessage: `SMS OTP sent to ${expectedMasked}. Enter the 6-digit code below.`
     };
     adminOtpCooldownTimer = setInterval(() => {
       if (adminOtpState.cooldownSeconds > 0) {
@@ -5297,15 +5335,15 @@ async function sendDesktopAdminPhoneOtp(adminId) {
           resendBtn.disabled = adminOtpState.isSending || adminOtpState.cooldownSeconds > 0;
           resendBtn.textContent =
             adminOtpState.cooldownSeconds > 0
-              ? `Resend OTP to ${expectedDisplay} (${adminOtpState.cooldownSeconds}s)`
-              : `Resend SMS OTP to ${expectedDisplay}`;
+              ? `Resend OTP (${expectedMasked}) (${adminOtpState.cooldownSeconds}s)`
+              : `Resend SMS OTP (${expectedMasked})`;
         }
       } else {
         clearInterval(adminOtpCooldownTimer);
         adminOtpCooldownTimer = null;
       }
     }, 1000);
-    showToast(`OTP SMS sent to ${expectedDisplay}.`);
+    showToast(`OTP SMS sent to ${expectedMasked}.`);
   } catch (err) {
     try {
       adminOtpRecaptchaVerifier?.clear?.();
@@ -5338,16 +5376,17 @@ async function sendDesktopAdminPhoneOtp(adminId) {
 
 async function verifyDesktopAdminPhoneOtp(adminId) {
   const expectedDisplay = officialAdminPhoneDisplay(adminId);
+  const expectedMasked = officialAdminPhoneMaskedHint(adminId) || expectedDisplay;
   const expectedE164 = officialAdminPhoneE164(adminId);
   const code = String(document.getElementById("deskAdminOtpCode")?.value || "").replace(/\D/g, "").trim();
 
   if (adminOtpState.targetAdminId !== adminId || !adminOtpState.confirmationResult) {
-    adminOtpState = { ...adminOtpState, errorMessage: `Click 'Send Verification SMS (OTP)' for ${expectedDisplay} first.` };
+    adminOtpState = { ...adminOtpState, errorMessage: `Enter your mobile number and click 'Send Verification SMS (OTP)' for ${expectedMasked} first.` };
     render();
     return;
   }
   if (code.length < 6) {
-    adminOtpState = { ...adminOtpState, errorMessage: `Enter the complete 6-digit OTP sent to ${expectedDisplay}.` };
+    adminOtpState = { ...adminOtpState, errorMessage: `Enter the complete 6-digit OTP sent to ${expectedMasked}.` };
     render();
     return;
   }
@@ -5364,7 +5403,7 @@ async function verifyDesktopAdminPhoneOtp(adminId) {
       await otpAuth.signOut().catch(() => {});
     }
     if (verifiedNorm !== expectedE164) {
-      throw new Error(`Verified phone number did not match ${expectedDisplay}.`);
+      throw new Error(`Verified phone number did not match ${expectedMasked}.`);
     }
     if (adminOtpCooldownTimer) {
       clearInterval(adminOtpCooldownTimer);
@@ -5387,7 +5426,7 @@ async function verifyDesktopAdminPhoneOtp(adminId) {
     const codeStr = String(err?.code || "");
     let friendly = String(err?.message || err || "Invalid OTP verification code.");
     if (codeStr === "auth/invalid-verification-code") {
-      friendly = `Incorrect 6-digit OTP code. Check the SMS sent to ${expectedDisplay}.`;
+      friendly = `Incorrect 6-digit OTP code. Check the SMS sent to ${expectedMasked}.`;
     } else if (codeStr === "auth/code-expired") {
       friendly = "OTP code expired. Request a new verification SMS.";
     }
@@ -5405,6 +5444,7 @@ async function verifyDesktopAdminPhoneOtp(adminId) {
 function renderDesktopAdminOtpCardHtml(chosenSummary) {
   const adminId = chosenSummary.adminId;
   const officialDisplay = chosenSummary.mobileNumber || officialAdminPhoneDisplay(adminId);
+  const officialMasked = officialAdminPhoneMaskedHint(adminId) || officialDisplay;
   const officialE164 = chosenSummary.e164Phone || officialAdminPhoneE164(adminId);
   const isSameTarget = adminOtpState.targetAdminId === adminId;
   const isVerified = isSameTarget && Boolean(adminOtpState.verifiedPhoneE164) && adminOtpState.verifiedPhoneE164 === officialE164;
@@ -5414,23 +5454,26 @@ function renderDesktopAdminOtpCardHtml(chosenSummary) {
   return `
     <div style="padding: 12px; border-radius: 10px; border: 1px solid ${isVerified ? "#86EFAC" : "#BFDBFE"}; background: ${isVerified ? "#ECFDF5" : "#F0F7FF"}; display: grid; gap: 8px;">
       <div style="display: flex; justify-content: space-between; align-items: center; gap: 8px;">
-        <span style="font-size: 12px; font-weight: 800; color: var(--navy);">Step 1: Fixed Official Mobile (SMS OTP)</span>
-        <span class="badge ${isVerified ? "badge-ok" : "badge-navy"}">${isVerified ? "VERIFIED" : "FIXED"}</span>
+        <span style="font-size: 12px; font-weight: 800; color: var(--navy);">Step 1: Official Mobile Verification (SMS OTP)</span>
+        <span class="badge ${isVerified ? "badge-ok" : "badge-navy"}">${isVerified ? "VERIFIED" : "OTP LOCK"}</span>
       </div>
-      <div>
-        <input
-          type="text"
-          id="deskAdminFixedPhone"
-          class="input"
-          value="${escapeHtml(officialDisplay)}  (${escapeHtml(officialE164)})"
-          readonly
-          aria-readonly="true"
-          style="font-family: monospace; font-weight: 800; color: var(--navy); background: #FFFFFF; cursor: not-allowed;"
-        />
-        <div style="font-size: 11px; color: var(--muted); margin-top: 4px;">
-          Locked to ${escapeHtml(chosenSummary.fullName)}'s official number — OTP cannot be sent to any other number.
+      <div style="padding: 8px 10px; border-radius: 8px; background: #FFFFFF; border: 1px solid #CBD5E1;">
+        <div id="deskAdminFixedPhoneHint" style="font-family: monospace; font-weight: 800; color: var(--navy); font-size: 13px;">Assigned Official Number: ${escapeHtml(officialMasked)}</div>
+        <div style="font-size: 11px; color: var(--muted); margin-top: 3px;">
+          Enter ${escapeHtml(chosenSummary.fullName)}'s exact registered mobile number below — OTP can only be sent to that official number.
         </div>
       </div>
+      <label style="font-size: 12px; font-weight: 700;">Enter Official Mobile Number
+        <input
+          type="tel"
+          id="deskAdminPhoneInput"
+          class="input"
+          value="${escapeHtml(isSameTarget ? (adminOtpState.enteredPhone || "") : "")}"
+          placeholder="017XX-XXXXXX"
+          autocomplete="tel"
+          ${isVerified ? "disabled" : ""}
+        />
+      </label>
       <div id="adminOtpRecaptchaContainer" style="min-height: 1px;"></div>
       ${
         isVerified
@@ -5446,9 +5489,9 @@ function renderDesktopAdminOtpCardHtml(chosenSummary) {
                 adminOtpState.isSending
                   ? "Sending Verification SMS..."
                   : cooldown > 0
-                    ? `Resend OTP to ${escapeHtml(officialDisplay)} (${cooldown}s)`
+                    ? `Resend OTP (${escapeHtml(officialMasked)}) (${cooldown}s)`
                     : hasCodeSent
-                      ? `Resend SMS OTP to ${escapeHtml(officialDisplay)}`
+                      ? `Resend SMS OTP (${escapeHtml(officialMasked)})`
                       : "Send Verification SMS (OTP)"
               }
             </button>
@@ -5492,6 +5535,7 @@ function renderAdmin() {
       isSameOtpTarget &&
       Boolean(adminOtpState.verifiedPhoneE164) &&
       adminOtpState.verifiedPhoneE164 === (chosenSummary.e164Phone || officialAdminPhoneE164(chosenSummary.adminId));
+    const chosenMaskedPhone = officialAdminPhoneMaskedHint(chosenSummary.adminId) || chosenSummary.mobileNumber || officialAdminPhoneDisplay(chosenSummary.adminId);
     const cloudEmailMatches = Boolean(
       cloudUser?.emailVerified &&
         cloudUser?.email &&
@@ -5507,13 +5551,14 @@ function renderAdmin() {
           <span class="badge badge-navy">ISCEB Administrator Portal</span>
           <h2 style="margin: 8px 0 4px; color: var(--navy);">Select Administrator Account</h2>
           <p style="margin: 0 0 12px; color: var(--muted); font-size: 12.5px;">
-            Zero hardcoded passcodes. Each administrator sets or resets their private PBKDF2 password via fixed official mobile SMS OTP.
+            Zero hardcoded passcodes. Each administrator enters their registered official mobile number, verifies Firebase SMS OTP, and sets a private PBKDF2 password.
           </p>
           <div id="desktopAdminOrderList" style="display: grid; gap: 10px;">
             ${summaries
               .map((adm, idx) => {
                 const isSelected = adm.adminId === selectedLoginAdminId;
                 const photo = adm.adminId === ADMIN_AMIRUL_ID ? "./admin-amirul.webp" : "./admin-nafiul.webp";
+                const maskedHint = officialAdminPhoneMaskedHint(adm.adminId) || adm.mobileNumber || officialAdminPhoneDisplay(adm.adminId);
                 return `
                   <div class="list-item ${isSelected ? "selected" : ""}" data-action="select-login-admin" data-admin-id="${escapeHtml(adm.adminId)}" style="display: flex; align-items: center; gap: 12px; margin-bottom: 0;">
                     <img src="${photo}" alt="${escapeHtml(adm.fullName)}" class="portrait-avatar" style="width: 56px; height: 56px; border: 2px solid ${idx === 0 ? "var(--gold)" : "var(--navy)"};" />
@@ -5521,7 +5566,7 @@ function renderAdmin() {
                       <div style="font-weight: 800; color: var(--navy); font-size: 14px;">${idx + 1}. ${escapeHtml(adm.fullName)}</div>
                       <div style="font-size: 12px; font-weight: 700; color: var(--gold-dark);">${escapeHtml(adm.designation)}</div>
                       <div style="font-size: 11.5px; color: var(--muted);">${escapeHtml(adm.subRole)}</div>
-                      <div style="font-size: 11px; font-weight: 700; color: var(--navy); margin-top: 2px;">Official SMS: ${escapeHtml(adm.mobileNumber || officialAdminPhoneDisplay(adm.adminId))}</div>
+                      <div style="font-size: 11px; font-weight: 700; color: var(--navy); margin-top: 2px;">Registered SMS: ${escapeHtml(maskedHint)}</div>
                     </div>
                     <span class="badge ${adm.configured ? "badge-ok" : "badge-warn"}">${adm.configured ? "Active" : "Setup Required"}</span>
                   </div>
@@ -5563,7 +5608,7 @@ function renderAdmin() {
                       ${
                         setupUnlocked
                           ? "Step 2 Unlocked: Create an 8+ character private password with uppercase, lowercase, number, and symbol."
-                          : `Step 2 Locked: Verify SMS OTP sent to ${escapeHtml(chosenSummary.mobileNumber || officialAdminPhoneDisplay(chosenSummary.adminId))} above${needsInvite ? " (or enter co-admin invite code)" : ""} to set password.`
+                          : `Step 2 Locked: Enter your assigned number (${escapeHtml(chosenMaskedPhone)}) and verify SMS OTP above${needsInvite ? " (or enter co-admin invite code)" : ""} to set password.`
                       }
                     </div>
                     <label style="font-size: 12px; font-weight: 700;">New Private Password
@@ -5583,7 +5628,7 @@ function renderAdmin() {
                         ${
                           resetUnlocked
                             ? "Identity Confirmed: Set your new strong password below to reset & format your old password."
-                            : `Step 2 Locked: Verify SMS OTP (${escapeHtml(chosenSummary.mobileNumber || officialAdminPhoneDisplay(chosenSummary.adminId))}) above or open backup recovery below.`
+                            : `Step 2 Locked: Enter your assigned number (${escapeHtml(chosenMaskedPhone)}) & verify SMS OTP above or open backup recovery below.`
                         }
                       </div>
                       <label style="font-size: 12px; font-weight: 700;">New Password

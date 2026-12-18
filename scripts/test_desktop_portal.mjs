@@ -33,12 +33,14 @@ import {
 import {
   ADMIN_AMIRUL_ID,
   ADMIN_NAFIUL_ID,
+  DESKTOP_AUTH_STORAGE_KEY,
   createDesktopAdminAuthStore,
   getOrderedAdmins,
   getStudentSwitcherUsers,
   normalizePhoneToE164,
   officialAdminPhoneDisplay,
   officialAdminPhoneE164,
+  officialAdminPhoneMaskedHint,
   validateDesktopPasswordStrength
 } from "../public/desktop/desktop-auth.js";
 import { generateQrMatrix, renderQrSvg } from "../public/qr.js";
@@ -1190,19 +1192,44 @@ test("Pending student registration requires Admin Panel approval before progress
   assert.ok(appJs.includes("Pending Student Approvals") && appJs.includes("Approved ISCEB Students List"));
 });
 
-test("Desktop Web Portal enforces fixed official admin phone OTP allowlist for onboarding and password reset/format", async () => {
+test("Desktop Web Portal purges legacy pre-OTP Developer passwords and enforces official phone entry + OTP allowlist", async () => {
+  assert.equal(DESKTOP_AUTH_STORAGE_KEY, "isceb_desktop_admin_auth_otp_v2");
   assert.equal(officialAdminPhoneDisplay(ADMIN_AMIRUL_ID), "01715-282905");
+  assert.equal(officialAdminPhoneMaskedHint(ADMIN_AMIRUL_ID), "017**-***905");
   assert.equal(officialAdminPhoneE164(ADMIN_AMIRUL_ID), "+8801715282905");
   assert.equal(officialAdminPhoneDisplay(ADMIN_NAFIUL_ID), "01740-415693");
+  assert.equal(officialAdminPhoneMaskedHint(ADMIN_NAFIUL_ID), "017**-***693");
   assert.equal(officialAdminPhoneE164(ADMIN_NAFIUL_ID), "+8801740415693");
   assert.equal(normalizePhoneToE164("01740-415693"), "+8801740415693");
   assert.ok(validateDesktopPasswordStrength("01740-415693", ADMIN_NAFIUL_ID) !== null);
 
-  const mem = new Map();
-  const storage = { getItem: (k) => (mem.has(k) ? mem.get(k) : null), setItem: (k, v) => mem.set(k, v) };
+  const mem = new Map([
+    [
+      "isceb_desktop_admin_auth_v1",
+      JSON.stringify({
+        pepper: "old-pepper",
+        admins: {
+          [ADMIN_NAFIUL_ID]: { saltHex: "abcd", hashHex: "1234" }
+        },
+        session: { adminId: ADMIN_NAFIUL_ID, token: "old-tok", hmacHex: "old-mac", expiresAt: Date.now() + 999999 }
+      })
+    ]
+  ]);
+  const storage = {
+    getItem: (k) => (mem.has(k) ? mem.get(k) : null),
+    setItem: (k, v) => mem.set(k, v),
+    removeItem: (k) => mem.delete(k)
+  };
   const auth = createDesktopAdminAuthStore({ storage });
 
+  assert.equal(mem.has("isceb_desktop_admin_auth_v1"), false, "Legacy v1 password store must be deleted so Developer resets via OTP");
+  assert.equal(auth.isAdminConfigured(ADMIN_NAFIUL_ID), false);
+  assert.equal(auth.isAdminConfigured(ADMIN_AMIRUL_ID), false);
+  assert.equal(await auth.getValidatedSessionAdminId(), null);
+
   const summaries = auth.getSummaries();
+  assert.equal(summaries[0].configured, false);
+  assert.equal(summaries[1].configured, false);
   assert.equal(summaries[0].mobileNumber, "01715-282905");
   assert.equal(summaries[0].e164Phone, "+8801715282905");
   assert.equal(summaries[1].mobileNumber, "01740-415693");
@@ -1243,7 +1270,8 @@ test("Desktop Web Portal enforces fixed official admin phone OTP allowlist for o
   assert.equal((await auth.authenticate(ADMIN_NAFIUL_ID, "DevFormatted#99")).ok, true);
 
   const appJs = fs.readFileSync("./public/desktop/app.js", "utf8");
-  assert.ok(appJs.includes('id="deskAdminFixedPhone"') && appJs.includes("readonly"));
+  assert.ok(appJs.includes('id="deskAdminPhoneInput"') && appJs.includes("officialAdminPhoneMaskedHint"));
+  assert.ok(appJs.includes("normalizePhoneToE164(enteredRaw) !== expectedE164"), "Phone input must strictly match admin allowlist");
   assert.ok(appJs.includes("isceb-admin-otp-verifier"), "Phone OTP must run on isolated secondary FirebaseApp");
   assert.ok(appJs.includes('data-action="send-admin-otp"') && appJs.includes('data-action="verify-admin-otp"'));
 });

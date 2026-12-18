@@ -162,7 +162,7 @@ fun AdminLoginDialog(
     onResetPassword: (adminId: String, recoveryCode: String, newPassword: String, confirmPassword: String) -> AdminAuthResult = { _, _, _, _ -> AdminAuthResult.Failure("Not configured") },
     onTriggerGoogleSignIn: () -> Unit = {},
     onDismissRecoveryNotice: () -> Unit = {},
-    onSendPhoneOtp: (adminId: String) -> Unit = {},
+    onSendPhoneOtp: (adminId: String, enteredPhone: String) -> Unit = { _, _ -> },
     onVerifyPhoneOtp: (adminId: String, smsCode: String) -> Unit = { _, _ -> },
     onResetPhoneOtp: (adminId: String) -> Unit = {}
 ) {
@@ -189,12 +189,16 @@ fun AdminLoginDialog(
     var confirmPassword by remember { mutableStateOf("") }
     var inviteToken by remember { mutableStateOf("") }
     var recoveryCode by remember { mutableStateOf("") }
+    var phoneInput by remember(selectedAdminId) { mutableStateOf("") }
     var otpCode by remember(selectedAdminId) { mutableStateOf("") }
     var allowSetupOfflineFallback by remember(selectedAdminId) { mutableStateOf(false) }
     var authError by remember(selectedAdminId, mode) { mutableStateOf<String?>(null) }
 
     val officialDisplay = remember(selectedSummary) {
         selectedSummary.mobileNumber.ifBlank { AdminAuthManager.officialPhoneDisplay(selectedAdminId) }
+    }
+    val officialMasked = remember(selectedAdminId, officialDisplay) {
+        AdminAuthManager.officialPhoneMaskedHint(selectedAdminId).ifBlank { officialDisplay }
     }
     val officialE164 = remember(selectedSummary) {
         selectedSummary.officialPhoneE164.ifBlank { AdminAuthManager.officialPhoneE164(selectedAdminId) }
@@ -283,6 +287,7 @@ fun AdminLoginDialog(
                                 confirmPassword = ""
                                 inviteToken = ""
                                 recoveryCode = ""
+                                phoneInput = ""
                                 otpCode = ""
                                 allowSetupOfflineFallback = false
                                 authError = null
@@ -407,6 +412,7 @@ fun AdminLoginDialog(
                             TextButton(
                                 onClick = {
                                     mode = AdminAuthMode.RECOVER
+                                    phoneInput = ""
                                     otpCode = ""
                                     authError = null
                                     onResetPhoneOtp(selectedAdminId)
@@ -434,14 +440,19 @@ fun AdminLoginDialog(
                         AdminPhoneOtpVerificationCard(
                             selectedAdminId = selectedAdminId,
                             officialDisplay = officialDisplay,
-                            officialE164 = officialE164,
+                            officialMasked = officialMasked,
+                            phoneInput = phoneInput,
+                            onPhoneInputChange = {
+                                phoneInput = it
+                                authError = null
+                            },
                             otpState = otpState,
                             otpCode = otpCode,
                             onOtpCodeChange = {
                                 otpCode = it.filter { ch -> ch.isDigit() }.take(6)
                                 authError = null
                             },
-                            onSendOtp = { onSendPhoneOtp(selectedAdminId) },
+                            onSendOtp = { onSendPhoneOtp(selectedAdminId, phoneInput) },
                             onVerifyOtp = { onVerifyPhoneOtp(selectedAdminId, otpCode) }
                         )
 
@@ -494,7 +505,7 @@ fun AdminLoginDialog(
                                 text = if (isSetupUnlocked) {
                                     "Step 2 Unlocked: Create your strong private password (min 8 chars with A-Z, a-z, 0-9 & symbol)."
                                 } else {
-                                    "Step 2 Locked: Verify SMS OTP sent to $officialDisplay above to unlock New Password setup."
+                                    "Step 2 Locked: Enter your assigned mobile ($officialMasked) & verify SMS OTP above to unlock New Password setup."
                                 },
                                 color = if (isSetupUnlocked) Color(0xFF166534) else Color(0xFF475569),
                                 fontSize = 10.5.sp,
@@ -553,14 +564,19 @@ fun AdminLoginDialog(
                         AdminPhoneOtpVerificationCard(
                             selectedAdminId = selectedAdminId,
                             officialDisplay = officialDisplay,
-                            officialE164 = officialE164,
+                            officialMasked = officialMasked,
+                            phoneInput = phoneInput,
+                            onPhoneInputChange = {
+                                phoneInput = it
+                                authError = null
+                            },
                             otpState = otpState,
                             otpCode = otpCode,
                             onOtpCodeChange = {
                                 otpCode = it.filter { ch -> ch.isDigit() }.take(6)
                                 authError = null
                             },
-                            onSendOtp = { onSendPhoneOtp(selectedAdminId) },
+                            onSendOtp = { onSendPhoneOtp(selectedAdminId, phoneInput) },
                             onVerifyOtp = { onVerifyPhoneOtp(selectedAdminId, otpCode) }
                         )
 
@@ -581,7 +597,7 @@ fun AdminLoginDialog(
                                 text = if (isRecoverUnlocked) {
                                     "Identity Confirmed: Enter your new password below to reset & format your old password."
                                 } else {
-                                    "Verify SMS OTP ($officialDisplay), Google (${selectedSummary.email}), or Recovery Key to unlock password reset."
+                                    "Enter assigned mobile ($officialMasked) & verify SMS OTP, or use Google (${selectedSummary.email}) / Recovery Key to unlock password reset."
                                 },
                                 color = if (isRecoverUnlocked) Color(0xFF166534) else Color(0xFF475569),
                                 fontSize = 10.5.sp,
@@ -747,7 +763,9 @@ fun AdminLoginDialog(
 private fun AdminPhoneOtpVerificationCard(
     selectedAdminId: String,
     officialDisplay: String,
-    officialE164: String,
+    officialMasked: String,
+    phoneInput: String,
+    onPhoneInputChange: (String) -> Unit,
     otpState: AdminPhoneOtpUiState,
     otpCode: String,
     onOtpCodeChange: (String) -> Unit,
@@ -785,7 +803,7 @@ private fun AdminPhoneOtpVerificationCard(
                 )
                 Spacer(modifier = Modifier.width(6.dp))
                 Text(
-                    text = "Step 1: Fixed Official Mobile Verification",
+                    text = "Step 1: Official Mobile Verification",
                     fontSize = 11.5.sp,
                     fontWeight = FontWeight.Bold,
                     color = NavyPrimary
@@ -798,7 +816,7 @@ private fun AdminPhoneOtpVerificationCard(
                     .padding(horizontal = 6.dp, vertical = 2.dp)
             ) {
                 Text(
-                    text = if (isVerified) "VERIFIED" else "FIXED",
+                    text = if (isVerified) "VERIFIED" else "OTP LOCK",
                     fontSize = 8.5.sp,
                     fontWeight = FontWeight.Bold,
                     color = if (isVerified) Color(0xFF166534) else NavyPrimary
@@ -817,15 +835,15 @@ private fun AdminPhoneOtpVerificationCard(
         ) {
             Column {
                 Text(
-                    text = "$officialDisplay  •  $officialE164",
-                    fontSize = 13.sp,
+                    text = "Assigned Official Number: $officialMasked",
+                    fontSize = 12.sp,
                     fontWeight = FontWeight.ExtraBold,
                     color = NavyPrimary,
                     fontFamily = FontFamily.Monospace,
                     modifier = Modifier.testTag("text_admin_fixed_phone")
                 )
                 Text(
-                    text = "Locked to this admin's official number — OTP cannot be sent to any other number.",
+                    text = "Enter your exact registered number below — OTP can only be sent to this admin's official number.",
                     fontSize = 9.5.sp,
                     color = Color(0xFF64748B)
                 )
@@ -843,6 +861,23 @@ private fun AdminPhoneOtpVerificationCard(
             )
         } else {
             Spacer(modifier = Modifier.height(8.dp))
+            OutlinedTextField(
+                value = phoneInput,
+                onValueChange = onPhoneInputChange,
+                label = { Text("Enter Official Mobile Number") },
+                placeholder = { Text("017XX-XXXXXX") },
+                singleLine = true,
+                enabled = !otpState.isSending,
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Phone),
+                leadingIcon = {
+                    Icon(imageVector = Icons.Default.PhoneAndroid, contentDescription = null, tint = GoldDark)
+                },
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("input_admin_phone_number"),
+                colors = OutlinedTextFieldDefaults.colors(focusedBorderColor = GoldMetallic)
+            )
+            Spacer(modifier = Modifier.height(8.dp))
             Button(
                 onClick = onSendOtp,
                 enabled = !otpState.isSending && cooldown == 0,
@@ -859,8 +894,8 @@ private fun AdminPhoneOtpVerificationCard(
                 Text(
                     text = when {
                         otpState.isSending -> "Sending Verification SMS..."
-                        cooldown > 0 -> "Resend OTP to $officialDisplay (${cooldown}s)"
-                        hasCodeSent -> "Resend SMS OTP to $officialDisplay"
+                        cooldown > 0 -> "Resend OTP ($officialMasked) (${cooldown}s)"
+                        hasCodeSent -> "Resend SMS OTP ($officialMasked)"
                         else -> "Send Verification SMS (OTP)"
                     },
                     fontSize = 11.5.sp,

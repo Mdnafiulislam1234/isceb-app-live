@@ -292,7 +292,17 @@ class CloudSyncRepository(
 
     suspend fun upsertUserAccount(profile: UserProfile, allowRoleAndPrivileges: Boolean = false): Result<Unit> {
         val callerUid = requireUserId()
-        val targetUid = sanitizeFirestoreId(profile.authUid.ifBlank { callerUid })
+        val rawTarget = if (allowRoleAndPrivileges) {
+            profile.authUid.ifBlank {
+                if (profile.id.startsWith("stu-") || profile.id.startsWith("tch-") || profile.id == "guest-unauthenticated") "" else profile.id
+            }
+        } else {
+            profile.authUid.ifBlank { callerUid }
+        }
+        if (rawTarget.isBlank()) {
+            return Result.success(Unit)
+        }
+        val targetUid = sanitizeFirestoreId(rawTarget)
         val docRef = db.collection(COLLECTION_USERS).document(targetUid)
         return try {
             val snap = docRef.get().await()

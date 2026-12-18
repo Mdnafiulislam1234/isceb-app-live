@@ -1180,6 +1180,7 @@ test("Pending student registration requires Admin Panel approval before progress
 
   const appJs = fs.readFileSync("./public/desktop/app.js", "utf8");
   assert.ok(appJs.includes("function isApprovedStudentUser(") && appJs.includes("function isPendingStudentApproval("));
+  assert.ok(!appJs.includes('if (user.role === "ADMIN" || isAdminUser()) return true;'), "isApprovedStudentUser(stu) must evaluate target student, not active Admin session");
   assert.ok(appJs.includes("function canActiveUserRecordActivity(") && appJs.includes("function applyRemoteOwnUserApproval("));
   assert.ok(appJs.includes("function adminSetStudentApproval("));
   assert.ok(appJs.includes('data-action="admin-approve-student"') && appJs.includes('data-action="admin-reject-student"'));

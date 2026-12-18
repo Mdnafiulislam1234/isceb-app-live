@@ -560,7 +560,7 @@ function isGuestUser(user = getActiveUser()) {
 
 function isApprovedStudentUser(user = getActiveUser()) {
   if (!user) return false;
-  if (user.role === "ADMIN" || isAdminUser()) return true;
+  if (user.role === "ADMIN") return true;
   if (user.role === "GUEST" || user.id === GUEST_USER.id) return false;
   if (user.role === "TEACHER") return String(user.accountStatus || "ACTIVE").toUpperCase() === "ACTIVE";
   return (
@@ -571,7 +571,7 @@ function isApprovedStudentUser(user = getActiveUser()) {
 }
 
 function isPendingStudentApproval(user = getActiveUser()) {
-  if (!user || isAdminUser() || isGuestUser(user)) return false;
+  if (!user || user.role === "ADMIN" || user.role === "GUEST" || user.id === GUEST_USER.id) return false;
   return user.role === "STUDENT" && !isApprovedStudentUser(user);
 }
 
@@ -2209,7 +2209,7 @@ async function fetchCloudRegisteredUsers(showResultToast = false) {
         designation: data.designation || "PGD Candidate",
         enrolledProgram: data.enrolledProgram || GUEST_USER.enrolledProgram,
         role: data.role || "STUDENT",
-        accountStatus: data.accountStatus || "ACTIVE",
+        accountStatus: data.accountStatus || "PENDING_VERIFICATION",
         isVerified: Boolean(data.isVerified),
         photoUrl: data.photoUrl || "",
         source: "CLOUD"
@@ -5291,7 +5291,7 @@ function renderAdmin() {
   const coAdminSummary = summaries.find((s) => s.adminId !== user.id);
   const allAccountsForAlert = getMergedRegisteredStudentsForAdmin();
   const pendingApprovalAlertCount = allAccountsForAlert.filter(
-    (u) => (u.role || "STUDENT") === "STUDENT" && !isApprovedStudentUser(u) && String(u.accountStatus || "PENDING_VERIFICATION").toUpperCase() !== "SUSPENDED"
+    (u) => (u.role || "STUDENT") === "STUDENT" && !isApprovedStudentUser(u)
   ).length;
 
   return `
@@ -5556,7 +5556,7 @@ function renderAdminStudentCardItem(stu) {
 function renderAdminRegisteredStudentsCard() {
   const allAccounts = getMergedRegisteredStudentsForAdmin();
   const studentAccounts = allAccounts.filter((u) => (u.role || "STUDENT") === "STUDENT");
-  const pendingCount = studentAccounts.filter((u) => !isApprovedStudentUser(u) && String(u.accountStatus || "PENDING_VERIFICATION").toUpperCase() !== "SUSPENDED").length;
+  const pendingCount = studentAccounts.filter((u) => !isApprovedStudentUser(u)).length;
   const approvedCount = studentAccounts.filter((u) => isApprovedStudentUser(u)).length;
   const cloudCount = studentAccounts.filter((u) => u.source === "CLOUD").length;
   const q = String(adminStudentSearch || "").trim().toLowerCase();
@@ -8657,11 +8657,21 @@ async function adminSetStudentApproval({ uid = "", localId = "", email = "", nam
   const nextStatus = approved ? "ACTIVE" : "SUSPENDED";
   const normEmail = String(email || "").trim().toLowerCase();
 
+  let resolvedUid = String(uid || "").trim();
+  if (!resolvedUid && Array.isArray(cloudRegisteredUsers)) {
+    const matchedCloud = cloudRegisteredUsers.find((r) => {
+      const sameEmail = Boolean(normEmail && String(r.email || "").trim().toLowerCase() === normEmail);
+      const sameId = Boolean(localId && (r.uid === localId || r.id === localId));
+      return sameEmail || sameId;
+    });
+    if (matchedCloud?.uid) resolvedUid = matchedCloud.uid;
+  }
+
   if (Array.isArray(state.customStudents)) {
     state.customStudents = state.customStudents.map((s) => {
       const sameId = Boolean(localId && s.id === localId);
       const sameEmail = Boolean(normEmail && String(s.email || "").trim().toLowerCase() === normEmail);
-      const sameUid = Boolean(uid && (s.uid === uid || s.id === uid));
+      const sameUid = Boolean(resolvedUid && (s.uid === resolvedUid || s.id === resolvedUid));
       if (sameId || sameEmail || sameUid) {
         return { ...s, accountStatus: nextStatus, isVerified: Boolean(approved) };
       }
@@ -8671,7 +8681,7 @@ async function adminSetStudentApproval({ uid = "", localId = "", email = "", nam
 
   if (Array.isArray(cloudRegisteredUsers)) {
     cloudRegisteredUsers = cloudRegisteredUsers.map((r) => {
-      const sameUid = Boolean(uid && r.uid === uid);
+      const sameUid = Boolean(resolvedUid && r.uid === resolvedUid);
       const sameEmail = Boolean(normEmail && String(r.email || "").trim().toLowerCase() === normEmail);
       if (sameUid || sameEmail) {
         return { ...r, accountStatus: nextStatus, isVerified: Boolean(approved) };
@@ -8686,14 +8696,36 @@ async function adminSetStudentApproval({ uid = "", localId = "", email = "", nam
   render();
 
   const fb = await initFirebaseSdk();
-  if (fb && cloudUser && isAuthorizedCloudAdminEmail(cloudUser.email) && uid) {
+  if (fb && cloudUser && isAuthorizedCloudAdminEmail(cloudUser.email) && resolvedUid) {
     try {
-      const { doc, updateDoc, serverTimestamp } = fb.fsMod;
-      await updateDoc(doc(fb.db, "users", uid), {
-        accountStatus: nextStatus,
-        isVerified: Boolean(approved),
-        updatedAt: serverTimestamp()
-      });
+      const { doc, getDoc, updateDoc, serverTimestamp } = fb.fsMod;
+      const userRef = doc(fb.db, "users", resolvedUid);
+      try {
+        await updateDoc(userRef, {
+          accountStatus: nextStatus,
+          isVerified: Boolean(approved),
+          updatedAt: serverTimestamp()
+        });
+      } catch (firstErr) {
+        const existingSnap = await getDoc(userRef);
+        if (existingSnap.exists()) {
+          const d = existingSnap.data() || {};
+          await updateDoc(userRef, {
+            uid: d.uid || resolvedUid,
+            studentId: (d.studentId && String(d.studentId).length >= 4) ? d.studentId : `ISCEB-2026-${resolvedUid.slice(0, 6).toUpperCase()}`,
+            fullName: d.fullName || name || "ISCEB Learner",
+            email: d.email || email || `${resolvedUid}@isceb.org`,
+            role: d.role || "STUDENT",
+            enrolledProgram: d.enrolledProgram || GUEST_USER.enrolledProgram,
+            assignedModuleIds: Array.isArray(d.assignedModuleIds) ? d.assignedModuleIds : [],
+            accountStatus: nextStatus,
+            isVerified: Boolean(approved),
+            updatedAt: serverTimestamp()
+          });
+        } else {
+          throw firstErr;
+        }
+      }
       showToast(
         approved
           ? `${name} approved & added to the official ISCEB Student List (Synced Live).`
@@ -8701,9 +8733,14 @@ async function adminSetStudentApproval({ uid = "", localId = "", email = "", nam
       );
       return;
     } catch (err) {
-      showToast(`Updated locally; Firestore update note: ${err?.message || err}`, true);
+      showToast(`Updated locally; Firestore sync note: ${err?.message || err}`, true);
       return;
     }
+  }
+
+  if (resolvedUid && (!cloudUser || !isAuthorizedCloudAdminEmail(cloudUser?.email))) {
+    showToast("Updated on this device only. Sign in with Google Cloud Sync (Admin email) so this approval applies to the student's phone too!", true);
+    return;
   }
 
   showToast(

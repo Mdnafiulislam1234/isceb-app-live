@@ -75,7 +75,20 @@ data class UserProfile(
     val authUid: String = "",
     val createdAtMs: Long = 0L,
     val updatedAtMs: Long = 0L
-)
+) {
+    val isApprovedStudent: Boolean
+        get() = when (role) {
+            UserRole.ADMIN, UserRole.TEACHER -> accountStatus == AccountStatus.ACTIVE
+            UserRole.STUDENT -> id != "guest-unauthenticated" &&
+                accountStatus == AccountStatus.ACTIVE &&
+                isVerified
+        }
+
+    val isPendingApproval: Boolean
+        get() = role == UserRole.STUDENT &&
+            id != "guest-unauthenticated" &&
+            accountStatus == AccountStatus.PENDING_VERIFICATION
+}
 
 data class DeveloperProfile(
     val name: String = "Md. Nafiul Islam Nahin",

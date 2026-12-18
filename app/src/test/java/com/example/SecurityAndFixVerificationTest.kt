@@ -337,6 +337,13 @@ class SecurityAndFixVerificationTest {
             designation = "Learner",
             mobileNumber = "01700000000"
         )
+        repository.adminUpdateUserAccess(
+            userId = student.id,
+            role = com.example.model.UserRole.STUDENT,
+            accountStatus = com.example.model.AccountStatus.ACTIVE,
+            isVerified = true,
+            assignedModuleIds = emptySet()
+        )
         repository.toggleComplete("class-1")
         assertTrue(repository.registeredAccounts.value.any { it.id == student.id })
         assertTrue(repository.studentProgressMap.value.containsKey("class-1"))

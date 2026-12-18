@@ -70,11 +70,14 @@ fun DiscussionBoxScreen(
     onPostReply: (threadId: String, body: String, onDone: (Boolean) -> Unit) -> Unit,
     onToggleResolved: (String) -> Unit,
     onDeleteThread: (String) -> Unit,
-    onDeleteReply: (String, String) -> Unit
+    onDeleteReply: (String, String) -> Unit,
+    isApprovedUser: Boolean = isAdmin || isTeacher || currentUser.isApprovedStudent
 ) {
     BackHandler { onBack() }
 
     val isGuest = currentUser.id == "guest-unauthenticated" && cloudUserUid == null && !isAdmin
+    val canPostInDiscussion = !isGuest && isApprovedUser
+    val isPendingStudentLock = !isGuest && !isApprovedUser
     val effectiveUid = cloudUserUid ?: currentUser.id
 
     var searchQuery by remember { mutableStateOf("") }
@@ -135,7 +138,7 @@ fun DiscussionBoxScreen(
                     }
                 },
                 actions = {
-                    if (!isGuest) {
+                    if (canPostInDiscussion) {
                         TextButton(
                             onClick = { showAskDialog = true },
                             modifier = Modifier.testTag("btn_discussion_ask_topbar")
@@ -234,7 +237,7 @@ fun DiscussionBoxScreen(
                                 )
                             }
                             Spacer(modifier = Modifier.weight(1f))
-                            if (!isGuest) {
+                            if (canPostInDiscussion) {
                                 Button(
                                     onClick = { showAskDialog = true },
                                     colors = ButtonDefaults.buttonColors(
@@ -275,7 +278,7 @@ fun DiscussionBoxScreen(
                                     )
                                     Spacer(modifier = Modifier.width(6.dp))
                                     Text(
-                                        text = "Register to Ask / Reply",
+                                        text = if (isPendingStudentLock) "Pending Admin Approval" else "Register to Ask / Reply",
                                         fontWeight = FontWeight.Bold,
                                         fontSize = 12.sp
                                     )
@@ -286,13 +289,15 @@ fun DiscussionBoxScreen(
                 }
             }
 
-            if (isGuest) {
+            if (isGuest || isPendingStudentLock) {
                 item {
                     Surface(
                         shape = RoundedCornerShape(12.dp),
                         color = Color(0xFFFEF3C7),
                         border = androidx.compose.foundation.BorderStroke(1.dp, GoldMetallic.copy(alpha = 0.5f)),
-                        modifier = Modifier.fillMaxWidth()
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag(if (isPendingStudentLock) "card_discussion_pending_approval" else "card_discussion_guest_notice")
                     ) {
                         Row(
                             modifier = Modifier
@@ -303,24 +308,34 @@ fun DiscussionBoxScreen(
                         ) {
                             Column(modifier = Modifier.weight(1f)) {
                                 Text(
-                                    text = "Student Registration Required to Post",
+                                    text = if (isPendingStudentLock) {
+                                        "Pending ISCEB Admin Approval (Read-Only)"
+                                    } else {
+                                        "Student Registration Required to Post"
+                                    },
                                     fontWeight = FontWeight.Bold,
                                     fontSize = 13.sp,
                                     color = NavyDark
                                 )
                                 Text(
-                                    text = "Create your free student profile or sign in to ask questions and answer peers.",
+                                    text = if (isPendingStudentLock) {
+                                        "You can read all discussions now. Asking questions and posting replies unlock once an Administrator approves your registration."
+                                    } else {
+                                        "Create your student profile or sign in to ask questions and answer peers."
+                                    },
                                     fontSize = 12.sp,
                                     color = TextSecondaryLight
                                 )
                             }
-                            Button(
-                                onClick = onGoToProfileRegister,
-                                colors = ButtonDefaults.buttonColors(containerColor = NavyPrimary),
-                                shape = RoundedCornerShape(8.dp),
-                                modifier = Modifier.defaultMinSize(minHeight = 48.dp)
-                            ) {
-                                Text("Sign In", fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                            if (isGuest) {
+                                Button(
+                                    onClick = onGoToProfileRegister,
+                                    colors = ButtonDefaults.buttonColors(containerColor = NavyPrimary),
+                                    shape = RoundedCornerShape(8.dp),
+                                    modifier = Modifier.defaultMinSize(minHeight = 48.dp)
+                                ) {
+                                    Text("Sign In", fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                                }
                             }
                         }
                     }
@@ -420,6 +435,7 @@ fun DiscussionBoxScreen(
                     DiscussionThreadCard(
                         thread = thread,
                         isGuest = isGuest,
+                        isPendingApprovalLock = isPendingStudentLock,
                         currentUid = effectiveUid,
                         isAdmin = isAdmin,
                         isTeacher = isTeacher,
@@ -452,6 +468,7 @@ fun DiscussionBoxScreen(
 private fun DiscussionThreadCard(
     thread: DiscussionThread,
     isGuest: Boolean,
+    isPendingApprovalLock: Boolean,
     currentUid: String,
     isAdmin: Boolean,
     isTeacher: Boolean,
@@ -583,8 +600,8 @@ private fun DiscussionThreadCard(
                 )
             }
 
-            // Open Inline Reply Box for every registered student, teacher, and admin
-            if (isGuest) {
+            // Open Inline Reply Box for approved students, teachers, and admins
+            if (isGuest || isPendingApprovalLock) {
                 Surface(
                     shape = RoundedCornerShape(10.dp),
                     color = BgLight,
@@ -598,13 +615,19 @@ private fun DiscussionThreadCard(
                         horizontalArrangement = Arrangement.SpaceBetween
                     ) {
                         Text(
-                            text = "Register / sign in as a student to answer",
+                            text = if (isPendingApprovalLock) {
+                                "Posting & replies unlock after ISCEB Admin approval"
+                            } else {
+                                "Register / sign in as a student to answer"
+                            },
                             fontSize = 12.sp,
                             color = TextSecondaryLight,
                             modifier = Modifier.weight(1f)
                         )
-                        TextButton(onClick = onGoToProfileRegister) {
-                            Text("Sign In", fontWeight = FontWeight.Bold)
+                        if (isGuest) {
+                            TextButton(onClick = onGoToProfileRegister) {
+                                Text("Sign In", fontWeight = FontWeight.Bold)
+                            }
                         }
                     }
                 }

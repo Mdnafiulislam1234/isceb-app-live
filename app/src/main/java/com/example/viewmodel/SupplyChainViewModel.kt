@@ -661,7 +661,11 @@ class SupplyChainViewModel(application: Application) : AndroidViewModel(applicat
                 cloudSyncRepository?.upsertUserAccount(account, allowRoleAndPrivileges = false)
             }
             refreshAdminAuthState()
-            showNotification("Welcome, ${account.fullName}! Student ID: ${account.studentId}")
+            if (account.role == UserRole.STUDENT && !account.isApprovedStudent) {
+                showNotification("Registered (${account.studentId}). Pending ISCEB Admin approval — classes are viewable, progress & certificates unlock after approval.")
+            } else {
+                showNotification("Welcome, ${account.fullName}! Student ID: ${account.studentId}")
+            }
         }
     }
 
@@ -847,6 +851,88 @@ class SupplyChainViewModel(application: Application) : AndroidViewModel(applicat
         showNotification("Updated access for ${updated.fullName}.")
     }
 
+    fun canPerformStudentActivities(): Boolean {
+        if (isAdminLoggedIn.value) return true
+        val user = currentUser.value
+        if (user.id == "guest-unauthenticated") return false
+        return !repository.isStudentActivityBlocked(user.id)
+    }
+
+    private fun requireApprovedForStudentActivity(actionLabel: String): Boolean {
+        if (canPerformStudentActivities()) return true
+        val user = currentUser.value
+        val msg = when {
+            user.id == "guest-unauthenticated" ->
+                "Please register or sign in first to $actionLabel."
+            user.accountStatus == AccountStatus.SUSPENDED ->
+                "Your ISCEB account is currently suspended."
+            else ->
+                "Pending ISCEB Admin approval — you are not yet listed as an approved ISCEB student. $actionLabel unlocks once approved."
+        }
+        showNotification(msg, isError = true)
+        return false
+    }
+
+    fun adminApproveStudent(userId: String) {
+        if (!isAdminLoggedIn.value) {
+            showNotification("Admin authentication required to approve students.", isError = true)
+            return
+        }
+        val updated = repository.adminUpdateUserAccess(
+            userId = userId,
+            role = UserRole.STUDENT,
+            accountStatus = AccountStatus.ACTIVE,
+            isVerified = true,
+            assignedModuleIds = emptySet()
+        )
+        if (updated == null) {
+            showNotification("Unable to approve student account.", isError = true)
+            return
+        }
+        val entry = repository.recordAuditLog(
+            actionType = "STUDENT_APPROVED",
+            targetId = updated.id,
+            summary = "Approved ISCEB student ${updated.fullName} (${updated.studentId})"
+        )
+        viewModelScope.launch {
+            if (cloudAuthUser.value != null) {
+                cloudSyncRepository?.upsertUserAccount(updated, allowRoleAndPrivileges = true)
+                cloudSyncRepository?.appendAuditLog(entry)
+            }
+        }
+        showNotification("Approved ISCEB Student: ${updated.fullName} (${updated.studentId})")
+    }
+
+    fun adminRejectStudent(userId: String) {
+        if (!isAdminLoggedIn.value) {
+            showNotification("Admin authentication required to reject students.", isError = true)
+            return
+        }
+        val updated = repository.adminUpdateUserAccess(
+            userId = userId,
+            role = UserRole.STUDENT,
+            accountStatus = AccountStatus.SUSPENDED,
+            isVerified = false,
+            assignedModuleIds = emptySet()
+        )
+        if (updated == null) {
+            showNotification("Unable to update student account.", isError = true)
+            return
+        }
+        val entry = repository.recordAuditLog(
+            actionType = "STUDENT_REJECTED",
+            targetId = updated.id,
+            summary = "Rejected / suspended student ${updated.fullName} (${updated.studentId})"
+        )
+        viewModelScope.launch {
+            if (cloudAuthUser.value != null) {
+                cloudSyncRepository?.upsertUserAccount(updated, allowRoleAndPrivileges = true)
+                cloudSyncRepository?.appendAuditLog(entry)
+            }
+        }
+        showNotification("Student ${updated.fullName} moved to Suspended / Not Approved.")
+    }
+
     // Account Switcher (Restricted to teacher/student switching when authorized; admins use AdminLoginDialog)
     fun switchUser(userId: String) {
         stopAudioPlayback()
@@ -881,8 +967,10 @@ class SupplyChainViewModel(application: Application) : AndroidViewModel(applicat
                 val pos = runCatching { existingPlayer.currentPosition.toLong() }.getOrDefault(_audioProgressMs.value)
                 _audioProgressMs.value = pos.coerceIn(0L, dur)
                 val percent = (_audioProgressMs.value.toFloat() / dur.toFloat()) * 100f
-                repository.recordActiveLearningTime(classId, 0L, percent, playbackPositionMs = _audioProgressMs.value)
-                pushClassProgressToCloud(classId)
+                if (canPerformStudentActivities()) {
+                    repository.recordActiveLearningTime(classId, 0L, percent, playbackPositionMs = _audioProgressMs.value)
+                    pushClassProgressToCloud(classId)
+                }
             } else {
                 applyAudioSpeed(existingPlayer, _audioSpeed.value)
                 runCatching { existingPlayer.start() }
@@ -960,13 +1048,15 @@ class SupplyChainViewModel(application: Application) : AndroidViewModel(applicat
                 _isPlayingAudio.value = false
                 audioTimerJob?.cancel()
                 _audioProgressMs.value = _audioDurationMs.value
-                repository.recordActiveLearningTime(
-                    classId = classId,
-                    secondsToAdd = 0L,
-                    playbackPercent = 100f,
-                    playbackPositionMs = _audioDurationMs.value
-                )
-                pushClassProgressToCloud(classId)
+                if (canPerformStudentActivities()) {
+                    repository.recordActiveLearningTime(
+                        classId = classId,
+                        secondsToAdd = 0L,
+                        playbackPercent = 100f,
+                        playbackPositionMs = _audioDurationMs.value
+                    )
+                    pushClassProgressToCloud(classId)
+                }
             }
             mp.setOnErrorListener { _, what, extra ->
                 _isPlayingAudio.value = false
@@ -1013,8 +1103,10 @@ class SupplyChainViewModel(application: Application) : AndroidViewModel(applicat
         _audioProgressMs.value = clamped
         runCatching { audioMediaPlayer?.seekTo(clamped.toInt()) }
         _audioCurrentClassId.value?.let { classId ->
-            val percent = (clamped.toFloat() / dur.toFloat()) * 100f
-            repository.recordActiveLearningTime(classId, 0L, percent, playbackPositionMs = clamped)
+            if (canPerformStudentActivities()) {
+                val percent = (clamped.toFloat() / dur.toFloat()) * 100f
+                repository.recordActiveLearningTime(classId, 0L, percent, playbackPositionMs = clamped)
+            }
         }
     }
 
@@ -1049,7 +1141,7 @@ class SupplyChainViewModel(application: Application) : AndroidViewModel(applicat
                 val pos = (playerPos ?: (_audioProgressMs.value + (500 * _audioSpeed.value).toLong())).coerceIn(0L, dur)
                 _audioProgressMs.value = pos
 
-                if (tickCount % 2 == 0) {
+                if (tickCount % 2 == 0 && canPerformStudentActivities()) {
                     val percent = (pos.toFloat() / dur.toFloat()) * 100f
                     repository.recordActiveLearningTime(
                         classId = classId,
@@ -1064,7 +1156,9 @@ class SupplyChainViewModel(application: Application) : AndroidViewModel(applicat
                 } ?: true
                 if (!stillPlaying && pos >= dur - 250L) {
                     _isPlayingAudio.value = false
-                    pushClassProgressToCloud(classId)
+                    if (canPerformStudentActivities()) {
+                        pushClassProgressToCloud(classId)
+                    }
                     break
                 }
             }
@@ -1073,10 +1167,12 @@ class SupplyChainViewModel(application: Application) : AndroidViewModel(applicat
 
     private fun stopAudioPlayback() {
         _audioCurrentClassId.value?.let { classId ->
-            val dur = _audioDurationMs.value.coerceAtLeast(1L)
-            val percent = (_audioProgressMs.value.toFloat() / dur.toFloat()) * 100f
-            repository.recordActiveLearningTime(classId, 0L, percent, playbackPositionMs = _audioProgressMs.value)
-            pushClassProgressToCloud(classId)
+            if (canPerformStudentActivities()) {
+                val dur = _audioDurationMs.value.coerceAtLeast(1L)
+                val percent = (_audioProgressMs.value.toFloat() / dur.toFloat()) * 100f
+                repository.recordActiveLearningTime(classId, 0L, percent, playbackPositionMs = _audioProgressMs.value)
+                pushClassProgressToCloud(classId)
+            }
         }
         _isPlayingAudio.value = false
         audioLoadJob?.cancel()
@@ -1096,10 +1192,12 @@ class SupplyChainViewModel(application: Application) : AndroidViewModel(applicat
             lastVideoActiveRecordedSecMs = System.currentTimeMillis()
         } else {
             videoTimerJob?.cancel()
-            val dur = _videoDurationMs.value.coerceAtLeast(1L)
-            val percent = (_videoPositionMs.value.toFloat() / dur.toFloat()) * 100f
-            repository.recordActiveLearningTime(classId, 0L, percent, playbackPositionMs = _videoPositionMs.value)
-            pushClassProgressToCloud(classId)
+            if (canPerformStudentActivities()) {
+                val dur = _videoDurationMs.value.coerceAtLeast(1L)
+                val percent = (_videoPositionMs.value.toFloat() / dur.toFloat()) * 100f
+                repository.recordActiveLearningTime(classId, 0L, percent, playbackPositionMs = _videoPositionMs.value)
+                pushClassProgressToCloud(classId)
+            }
         }
     }
 
@@ -1127,15 +1225,17 @@ class SupplyChainViewModel(application: Application) : AndroidViewModel(applicat
             if (isPlaying) {
                 lastVideoActiveRecordedSecMs = now
             }
-            val percent = (safePos.toFloat() / safeDur.toFloat()) * 100f
-            repository.recordActiveLearningTime(
-                classId = classId,
-                secondsToAdd = elapsedSec,
-                playbackPercent = percent,
-                playbackPositionMs = safePos
-            )
-            if (!isPlaying || (safePos > 0L && (safePos / 1000L) % 10L == 0L)) {
-                pushClassProgressToCloud(classId)
+            if (canPerformStudentActivities()) {
+                val percent = (safePos.toFloat() / safeDur.toFloat()) * 100f
+                repository.recordActiveLearningTime(
+                    classId = classId,
+                    secondsToAdd = elapsedSec,
+                    playbackPercent = percent,
+                    playbackPositionMs = safePos
+                )
+                if (!isPlaying || (safePos > 0L && (safePos / 1000L) % 10L == 0L)) {
+                    pushClassProgressToCloud(classId)
+                }
             }
         }
     }
@@ -1144,8 +1244,10 @@ class SupplyChainViewModel(application: Application) : AndroidViewModel(applicat
         val dur = _videoDurationMs.value.coerceAtLeast(1L)
         val clamped = targetMs.coerceIn(0L, dur)
         _videoPositionMs.value = clamped
-        val percent = (clamped.toFloat() / dur.toFloat()) * 100f
-        repository.recordActiveLearningTime(classId, 0L, percent, playbackPositionMs = clamped)
+        if (canPerformStudentActivities()) {
+            val percent = (clamped.toFloat() / dur.toFloat()) * 100f
+            repository.recordActiveLearningTime(classId, 0L, percent, playbackPositionMs = clamped)
+        }
     }
 
     private fun stopVideoPlayback() {
@@ -1180,6 +1282,7 @@ class SupplyChainViewModel(application: Application) : AndroidViewModel(applicat
         explicitConfirm: Boolean = false,
         idleExcludedSeconds: Long = 0L
     ) {
+        if (!canPerformStudentActivities()) return
         val prevPage = studentProgressMap.value[classId]?.lastPdfPage ?: 0
         repository.recordPdfPageStudy(
             classId = classId,
@@ -1196,6 +1299,7 @@ class SupplyChainViewModel(application: Application) : AndroidViewModel(applicat
     }
 
     fun confirmPdfRead(classId: String) {
+        if (!requireApprovedForStudentActivity("record PDF reading completion")) return
         val prog = studentProgressMap.value[classId]
         repository.recordPdfPageStudy(
             classId = classId,
@@ -1210,6 +1314,7 @@ class SupplyChainViewModel(application: Application) : AndroidViewModel(applicat
 
     // Class Quick Quiz Submission
     fun submitQuiz(classId: String, scorePercent: Int) {
+        if (!requireApprovedForStudentActivity("submit class quizzes")) return
         val passed = repository.submitQuiz(classId, scorePercent)
         pushClassProgressToCloud(classId)
         if (passed) {
@@ -1226,7 +1331,7 @@ class SupplyChainViewModel(application: Application) : AndroidViewModel(applicat
 
     private fun pushClassProgressToCloud(classId: String) {
         val cloudRepo = cloudSyncRepository ?: return
-        if (cloudAuthUser.value == null) return
+        if (cloudAuthUser.value == null || !canPerformStudentActivities()) return
         val progress = studentProgressMap.value[classId] ?: return
         viewModelScope.launch {
             cloudRepo.syncStudentClassProgress(progress)
@@ -1239,6 +1344,7 @@ class SupplyChainViewModel(application: Application) : AndroidViewModel(applicat
         repository.getStudentExamAttemptsCount(examId, currentUser.value.id)
 
     fun openExam(exam: ModuleExam) {
+        if (!requireApprovedForStudentActivity("open module examinations")) return
         val previousAttempt = repository.getStudentBestExamAttempt(exam.id)
         if (previousAttempt == null) {
             val (canStart, reason) = repository.canStudentStartExam(exam.id)
@@ -1260,6 +1366,7 @@ class SupplyChainViewModel(application: Application) : AndroidViewModel(applicat
     }
 
     fun retakeExam(exam: ModuleExam) {
+        if (!requireApprovedForStudentActivity("retake module examinations")) return
         val (canStart, reason) = repository.canStudentStartExam(exam.id)
         if (!canStart) {
             showNotification(reason ?: "Maximum attempts reached or exam window closed.", isError = true)
@@ -1282,6 +1389,7 @@ class SupplyChainViewModel(application: Application) : AndroidViewModel(applicat
     }
 
     fun submitActiveExam(isAutoTimeout: Boolean = false) {
+        if (!requireApprovedForStudentActivity("submit module examinations")) return
         val exam = activeExam.value ?: return
         examTimerJob?.cancel()
 
@@ -1519,6 +1627,7 @@ class SupplyChainViewModel(application: Application) : AndroidViewModel(applicat
     // ================= CERTIFICATE ACTIONS =================
 
     fun generateCertificate(): CertificateRecord? {
+        if (!requireApprovedForStudentActivity("generate an official certificate")) return null
         if (!adminSettings.value.certificatesEnabled) {
             showNotification("Official certificate issuance is currently disabled by Administrator.", isError = true)
             return null
@@ -2764,14 +2873,12 @@ class SupplyChainViewModel(application: Application) : AndroidViewModel(applicat
         moduleTag: String = "General SCM",
         onComplete: ((Boolean) -> Unit)? = null
     ) {
-        val user = currentUser.value
-        val cloudUid = cloudAuthUser.value?.uid
-        val isGuest = user.id == "guest-unauthenticated" && cloudUid == null && !isAdminLoggedIn.value
-        if (isGuest) {
-            showNotification("Please sign in or register as a student first to post a question.", isError = true)
+        if (!requireApprovedForStudentActivity("post a question in Discussion Box")) {
             onComplete?.invoke(false)
             return
         }
+        val user = currentUser.value
+        val cloudUid = cloudAuthUser.value?.uid
         val cleanTitle = title.trim()
         val cleanQuestion = question.trim()
         if (cleanTitle.isBlank() || cleanQuestion.isBlank()) {
@@ -2824,14 +2931,12 @@ class SupplyChainViewModel(application: Application) : AndroidViewModel(applicat
         replyText: String,
         onComplete: ((Boolean) -> Unit)? = null
     ) {
-        val user = currentUser.value
-        val cloudUid = cloudAuthUser.value?.uid
-        val isGuest = user.id == "guest-unauthenticated" && cloudUid == null && !isAdminLoggedIn.value
-        if (isGuest) {
-            showNotification("Please sign in or register as a student first to reply.", isError = true)
+        if (!requireApprovedForStudentActivity("reply in Discussion Box")) {
             onComplete?.invoke(false)
             return
         }
+        val user = currentUser.value
+        val cloudUid = cloudAuthUser.value?.uid
         val cleanBody = replyText.trim()
         if (cleanBody.isBlank()) {
             showNotification("Please write your answer or reply first.", isError = true)
@@ -3217,7 +3322,11 @@ class SupplyChainViewModel(application: Application) : AndroidViewModel(applicat
                 cloudRepo?.upsertUserAccount(created, allowRoleAndPrivileges = false)
                 created
             }
-            showNotification("☁️ Signed in & synced: ${account.fullName} (${account.studentId})")
+            if (account.role == UserRole.STUDENT && !account.isApprovedStudent) {
+                showNotification("☁️ Signed in (${account.studentId}) — Pending ISCEB Admin approval. Classes are viewable, tasks & certificates unlock once approved.")
+            } else {
+                showNotification("☁️ Signed in & synced: ${account.fullName} (${account.studentId})")
+            }
             checkForUpdates()
         }
     }

@@ -48,9 +48,34 @@ class CloudSyncRepositoryRuleTest : FirestoreEmulatorTestBase() {
         }
     }
 
+    private fun seedApprovedStudentViaOwnerRest(uid: String, email: String) {
+        val urlStr = "http://$EMULATOR_HOST:$FIRESTORE_PORT/v1/projects/$PROJECT_ID/databases/$databaseId/documents/users/$uid"
+        val bodyJson = """
+            {
+              "fields": {
+                "uid": {"stringValue": "$uid"},
+                "email": {"stringValue": "$email"},
+                "fullName": {"stringValue": "Alice Approved"},
+                "role": {"stringValue": "STUDENT"},
+                "accountStatus": {"stringValue": "ACTIVE"},
+                "isVerified": {"booleanValue": true}
+              }
+            }
+        """.trimIndent()
+        val request = Request.Builder()
+            .url(urlStr)
+            .addHeader("Authorization", "Bearer owner")
+            .patch(bodyJson.toRequestBody("application/json; charset=utf-8".toMediaType()))
+            .build()
+        OkHttpClient().newCall(request).execute().use { response ->
+            assertTrue("Expected 2xx seeding approved student doc, got ${response.code}", response.isSuccessful)
+        }
+    }
+
     @Test
     fun syncAndObserveStudentProgress_authenticatedOwner_succeedsAndPreservesData() = runBlocking {
-        val aliceUid = signInTestUser("alice_${UUID.randomUUID().toString().take(6)}@test.com")
+        val aliceEmail = "alice_${UUID.randomUUID().toString().take(6)}@test.com"
+        val aliceUid = signInTestUser(aliceEmail)
         val repository = CloudSyncRepository(firestore, auth)
 
         val progress = StudentClassProgress(
@@ -66,10 +91,21 @@ class CloudSyncRepositoryRuleTest : FirestoreEmulatorTestBase() {
             completionTimestamp = System.currentTimeMillis()
         )
 
+        // Unapproved student cannot write progress
+        val blockedResult = withTimeout(DEFAULT_TIMEOUT_MS) {
+            repository.syncStudentClassProgress(progress)
+        }
+        assertTrue("Unapproved student progress sync must be rejected by Firestore rules", blockedResult.isFailure)
+
+        // Admin approves student doc
+        withContext(Dispatchers.IO) {
+            seedApprovedStudentViaOwnerRest(aliceUid, aliceEmail)
+        }
+
         val writeResult = withTimeout(DEFAULT_TIMEOUT_MS) {
             repository.syncStudentClassProgress(progress)
         }
-        assertTrue("Authenticated student progress sync must succeed", writeResult.isSuccess)
+        assertTrue("Approved student progress sync must succeed: ${writeResult.exceptionOrNull()}", writeResult.isSuccess)
 
         val observed = withTimeout(FLOW_TIMEOUT_MS) {
             repository.observeUserProgress(aliceUid).first { it.containsKey("class-1") }

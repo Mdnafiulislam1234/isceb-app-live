@@ -367,7 +367,7 @@ fun ProfileScreen(
                             style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.ExtraBold, color = Color.White)
                         )
                         Text(
-                            text = "Sign in with Google or register your personal PGD student account below to save lessons, assessments, and verifiable ISCEB diplomas under your own Student ID.",
+                            text = "Sign in with Google or register your PGD account below. New student accounts stay pending until approved by an ISCEB Administrator before joining the student list or unlocking progress and certificates.",
                             fontSize = 11.5.sp,
                             color = Color(0xFFCBD5E1),
                             lineHeight = 16.sp
@@ -613,8 +613,9 @@ fun ProfileScreen(
                             val badgeText = when {
                                 isAdmin -> "ADMINISTRATOR (GOVERNANCE & PUBLISHING)"
                                 isTeacher || currentUser.role == UserRole.TEACHER -> "VERIFIED FACULTY (${currentUser.assignedModuleIds.size} MODULES)"
-                                currentUser.accountStatus == AccountStatus.SUSPENDED -> "ACCOUNT SUSPENDED"
-                                currentUser.isVerified -> "VERIFIED STUDENT • ACTIVE"
+                                currentUser.accountStatus == AccountStatus.SUSPENDED -> "NOT APPROVED / SUSPENDED"
+                                currentUser.isPendingApproval -> "PENDING ISCEB ADMIN APPROVAL"
+                                currentUser.isApprovedStudent -> "APPROVED ISCEB STUDENT • ACTIVE"
                                 else -> "STUDENT ACCOUNT • ${currentUser.accountStatus.displayLabel.uppercase()}"
                             }
                             Text(
@@ -668,6 +669,53 @@ fun ProfileScreen(
 
         // B. LEARNING PROGRESS SUMMARY (4 KPI Cards)
         if (!isGuest) {
+            if (!isAdmin && !isTeacher && currentUser.role == UserRole.STUDENT && !currentUser.isApprovedStudent) {
+                item {
+                    val isSuspended = currentUser.accountStatus == AccountStatus.SUSPENDED
+                    Card(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 16.dp)
+                            .testTag("card_profile_pending_approval"),
+                        colors = CardDefaults.cardColors(
+                            containerColor = if (isSuspended) Color(0xFFFEF2F2) else Color(0xFFFFFBEB)
+                        ),
+                        border = BorderStroke(1.dp, if (isSuspended) DangerRed else GoldMetallic),
+                        shape = RoundedCornerShape(14.dp)
+                    ) {
+                        Column(
+                            modifier = Modifier.padding(14.dp),
+                            verticalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Icon(
+                                    imageVector = Icons.Default.Lock,
+                                    contentDescription = null,
+                                    tint = if (isSuspended) DangerRed else GoldDark,
+                                    modifier = Modifier.size(18.dp)
+                                )
+                                Spacer(modifier = Modifier.width(8.dp))
+                                Text(
+                                    text = if (isSuspended) "Account Not Approved / Suspended" else "Pending ISCEB Admin Approval",
+                                    fontWeight = FontWeight.Bold,
+                                    fontSize = 13.5.sp,
+                                    color = if (isSuspended) DangerRed else NavyDark
+                                )
+                            }
+                            Text(
+                                text = if (isSuspended) {
+                                    "Your student registration was not approved or has been suspended by an ISCEB Administrator. You may view classes, but progress, assessments, Discussion Box posting, and certificates remain locked."
+                                } else {
+                                    "You are not yet counted as an approved ISCEB student. You can browse and view classes right now, while class progress, tasks, exams, Discussion Box posting, and certificate generation remain locked at 0% until an Administrator approves your account."
+                                },
+                                fontSize = 11.5.sp,
+                                color = Color(0xFF475569),
+                                lineHeight = 16.sp
+                            )
+                        }
+                    }
+                }
+            }
             item {
                 Column(
                     modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp),

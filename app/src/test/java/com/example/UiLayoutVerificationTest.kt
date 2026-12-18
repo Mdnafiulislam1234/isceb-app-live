@@ -20,6 +20,7 @@ import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.unit.dp
 import androidx.test.core.app.ApplicationProvider
 import com.example.data.SupplyChainRepository
+import com.example.model.AccountStatus
 import com.example.model.AdminCompletionSettings
 import com.example.model.CertificateEligibility
 import com.example.model.CertificateRecord
@@ -555,7 +556,9 @@ class UiLayoutVerificationTest {
             fullName = "Carol Begum",
             email = "carol@isceb.org",
             role = UserRole.STUDENT,
-            studentId = "ISCEB-PGD-2026-2001"
+            studentId = "ISCEB-PGD-2026-2001",
+            accountStatus = AccountStatus.ACTIVE,
+            isVerified = true
         )
         var askedTitle = ""
         var postedReply = ""

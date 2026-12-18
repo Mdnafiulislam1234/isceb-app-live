@@ -99,6 +99,7 @@ fun MyLearningScreen(
     onPreviewDemoCertificate: () -> Unit = {},
     onDownloadCertificatePdf: (CertificateRecord) -> Unit = onOpenCertificatePdf,
     onDownloadDemoCertificatePdf: () -> Unit = {},
+    isPendingApproval: Boolean = false,
     modifier: Modifier = Modifier
 ) {
     var selectedTab by remember { mutableIntStateOf(0) }
@@ -124,6 +125,38 @@ fun MyLearningScreen(
         contentPadding = PaddingValues(bottom = 90.dp),
         verticalArrangement = Arrangement.spacedBy(16.dp)
     ) {
+        if (isPendingApproval) {
+            item {
+                Card(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp)
+                        .testTag("card_learning_pending_approval"),
+                    colors = CardDefaults.cardColors(containerColor = Color(0xFFFFFBEB)),
+                    border = androidx.compose.foundation.BorderStroke(1.dp, GoldMetallic),
+                    shape = RoundedCornerShape(14.dp)
+                ) {
+                    Column(
+                        modifier = Modifier.padding(14.dp),
+                        verticalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
+                        Text(
+                            text = "Approval Required to Record Progress & Earn Certificates",
+                            fontWeight = FontWeight.Bold,
+                            fontSize = 13.sp,
+                            color = NavyPrimary
+                        )
+                        Text(
+                            text = "Your account is awaiting ISCEB Admin approval. Lesson completion stays at 0% and certificate generation remains disabled until approved.",
+                            fontSize = 11.5.sp,
+                            color = Color(0xFF475569),
+                            lineHeight = 16.sp
+                        )
+                    }
+                }
+            }
+        }
+
         // Executive Diploma Progress Card
         item {
             Card(

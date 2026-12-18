@@ -548,6 +548,9 @@ fun MainAppContent(viewModel: SupplyChainViewModel) {
                         ) {
                             when (val screen = currentScreen) {
                 is Screen.Main -> {
+                    val isUnapprovedStudentSession = !isAdmin && !isTeacher &&
+                        currentUser.id != "guest-unauthenticated" &&
+                        !currentUser.isApprovedStudent
                     when (currentTab) {
                         NavTab.HOME -> {
                             HomeScreen(
@@ -598,7 +601,8 @@ fun MainAppContent(viewModel: SupplyChainViewModel) {
                                 onOpenExamsAndAssignments = { showExamsAssignmentsHub = true },
                                 onOpenNoticeBoard = { viewModel.navigateTo(Screen.NoticeBoard) },
                                 onOpenDiscussionBox = { viewModel.navigateTo(Screen.DiscussionBox) },
-                                onOpenAdminGovernance = handleOpenAdminGovernance
+                                onOpenAdminGovernance = handleOpenAdminGovernance,
+                                isPendingApproval = isUnapprovedStudentSession
                             )
                         }
                         NavTab.MODULES -> {
@@ -643,7 +647,8 @@ fun MainAppContent(viewModel: SupplyChainViewModel) {
                                 onDownloadCertificatePdf = startDownloadCertificatePdf,
                                 onDownloadDemoCertificatePdf = {
                                     startDownloadCertificatePdf(viewModel.createDemoCertificateRecord())
-                                }
+                                },
+                                isPendingApproval = isUnapprovedStudentSession
                             )
                         }
                         NavTab.MEMBERS -> {
@@ -897,7 +902,10 @@ fun MainAppContent(viewModel: SupplyChainViewModel) {
                                     durationMs = durMs,
                                     isPlaying = isPlayingNow
                                 )
-                            }
+                            },
+                            isPendingApproval = !isAdmin && !isTeacher &&
+                                currentUser.id != "guest-unauthenticated" &&
+                                !currentUser.isApprovedStudent
                         )
                     } else {
                         viewModel.handleBack()
@@ -1035,7 +1043,9 @@ fun MainAppContent(viewModel: SupplyChainViewModel) {
                         onDownloadDemoCertificatePdf = {
                             startDownloadCertificatePdf(viewModel.createDemoCertificateRecord())
                         },
-                        onDownloadCertificatePdf = startDownloadCertificatePdf
+                        onDownloadCertificatePdf = startDownloadCertificatePdf,
+                        onApproveStudent = { userId -> viewModel.adminApproveStudent(userId) },
+                        onRejectStudent = { userId -> viewModel.adminRejectStudent(userId) }
                     )
                 }
 
@@ -1103,7 +1113,8 @@ fun MainAppContent(viewModel: SupplyChainViewModel) {
                         },
                         onToggleResolved = { threadId -> viewModel.toggleDiscussionResolved(threadId) },
                         onDeleteThread = { threadId -> viewModel.deleteDiscussionThread(threadId) },
-                        onDeleteReply = { threadId, replyId -> viewModel.deleteDiscussionReply(threadId, replyId) }
+                        onDeleteReply = { threadId, replyId -> viewModel.deleteDiscussionReply(threadId, replyId) },
+                        isApprovedUser = isAdmin || isTeacher || currentUser.isApprovedStudent
                     )
                 }
             }
@@ -1527,7 +1538,8 @@ fun MainAppContent(viewModel: SupplyChainViewModel) {
             onGrade = { subId, marks, feedback -> viewModel.gradeAssignment(subId, marks, feedback) },
             onDismiss = { viewModel.closeAssignment() },
             canGrade = canGradeMod,
-            submissionsForStaff = staffSubs
+            submissionsForStaff = staffSubs,
+            isApprovedForSubmission = isAdmin || isTeacher || currentUser.isApprovedStudent
         )
     }
 

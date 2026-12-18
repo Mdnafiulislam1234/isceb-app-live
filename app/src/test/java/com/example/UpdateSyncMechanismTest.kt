@@ -6,6 +6,7 @@ import com.example.data.CloudCatalogSnapshot
 import com.example.data.CloudSyncRepository
 import com.example.data.RemoteManifestFetchResult
 import com.example.data.SupplyChainRepository
+import com.example.model.AccountStatus
 import com.example.model.AdminCompletionSettings
 import com.example.model.ClassStatus
 import com.example.model.CurriculumPublishManifest
@@ -267,6 +268,8 @@ class UpdateSyncMechanismTest {
 
     @Test
     fun `catalog OTA update preserves existing student completion while updating class content`() {
+        val stu = repository.signInOrRegisterStudentAccount("OTA Learner", "ota.learner@isceb.org")
+        repository.adminUpdateUserAccess(stu.id, UserRole.STUDENT, AccountStatus.ACTIVE, true, emptySet())
         repository.toggleComplete("class-1")
         assertTrue(repository.classes.value.first { it.id == "class-1" }.isCompleted)
 
@@ -465,6 +468,8 @@ class UpdateSyncMechanismTest {
 
     @Test
     fun `workspace backup export and import restores completed progress and custom settings cleanly`() {
+        val stu = repository.signInOrRegisterStudentAccount("Backup Learner", "backup.learner@isceb.org")
+        repository.adminUpdateUserAccess(stu.id, UserRole.STUDENT, AccountStatus.ACTIVE, true, emptySet())
         repository.toggleComplete("class-1")
         repository.recordActiveLearningTime("class-2", 95L)
         assertTrue(repository.classes.value.first { it.id == "class-1" }.isCompleted)

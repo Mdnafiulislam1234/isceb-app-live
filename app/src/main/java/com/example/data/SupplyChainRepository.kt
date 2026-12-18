@@ -644,8 +644,8 @@ class SupplyChainRepository(
                 studentId = generateUniqueStudentId(currentList),
                 photoUrl = photoUrl,
                 enrolledProgram = enrolledProgram.ifBlank { "Post Graduate Diploma (PGD) in Supply Chain Management (SCM)" },
-                accountStatus = AccountStatus.ACTIVE,
-                isVerified = authUid.isNotBlank(),
+                accountStatus = AccountStatus.PENDING_VERIFICATION,
+                isVerified = false,
                 assignedModuleIds = emptySet(),
                 authUid = authUid,
                 createdAtMs = now,
@@ -772,9 +772,25 @@ class SupplyChainRepository(
                 signOutAccount()
             } else {
                 _currentUser.value = updatedUser!!
+                loadStudentProgress(updatedUser!!.id)
             }
         }
         return updatedUser
+    }
+
+    fun isStudentActivityBlocked(studentId: String = _currentUser.value.id): Boolean {
+        if (studentId.isBlank() || studentId == guestProfile.id) return true
+        val user = if (_currentUser.value.id == studentId) {
+            _currentUser.value
+        } else {
+            _registeredAccounts.value.find { it.id == studentId }
+                ?: availableUsers.find { it.id == studentId }
+        } ?: return true
+        return when (user.role) {
+            UserRole.ADMIN -> false
+            UserRole.TEACHER -> user.accountStatus != AccountStatus.ACTIVE
+            UserRole.STUDENT -> !user.isApprovedStudent
+        }
     }
 
     fun activateTeacherSession(userId: String): Boolean {
@@ -884,7 +900,7 @@ class SupplyChainRepository(
         adminAuthManager.clearSession()
         setAdminLoggedIn(false)
         val prevStudent = _registeredAccounts.value.firstOrNull {
-            it.role == UserRole.STUDENT && it.accountStatus == AccountStatus.ACTIVE
+            it.role == UserRole.STUDENT && it.isApprovedStudent
         }
         if (prevStudent != null) {
             _currentUser.value = prevStudent
@@ -918,7 +934,8 @@ class SupplyChainRepository(
     }
 
     private fun loadStudentProgress(studentId: String) {
-        val json = prefs.getString("student_progress_$studentId", null)
+        val blocked = isStudentActivityBlocked(studentId)
+        val json = if (blocked) null else prefs.getString("student_progress_$studentId", null)
         val progressMap = mutableMapOf<String, StudentClassProgress>()
 
         if (!json.isNullOrBlank()) {
@@ -980,6 +997,7 @@ class SupplyChainRepository(
         idleExcludedSecondsToAdd: Long = 0L
     ) {
         val studentId = _currentUser.value.id
+        if (isStudentActivityBlocked(studentId)) return
         val currentProg = _studentProgressMap.value[classId] ?: StudentClassProgress(
             classId = classId,
             studentId = studentId,
@@ -1031,6 +1049,7 @@ class SupplyChainRepository(
         idleExcludedSecondsToAdd: Long = 0L
     ) {
         val studentId = _currentUser.value.id
+        if (isStudentActivityBlocked(studentId)) return
         val currentProg = _studentProgressMap.value[classId] ?: StudentClassProgress(
             classId = classId,
             studentId = studentId,
@@ -1084,6 +1103,7 @@ class SupplyChainRepository(
     // Submit Quiz for a Class
     fun submitQuiz(classId: String, scorePercent: Int): Boolean {
         val studentId = _currentUser.value.id
+        if (isStudentActivityBlocked(studentId)) return false
         val settings = _adminSettings.value
         val passed = scorePercent >= settings.quizPassingScore
 
@@ -1116,6 +1136,7 @@ class SupplyChainRepository(
     // Authoritative Completion Evaluation
     fun evaluateAndRecordClassCompletion(classId: String): Boolean {
         val studentId = _currentUser.value.id
+        if (isStudentActivityBlocked(studentId)) return false
         val targetClass = _classes.value.find { it.id == classId } ?: return false
         val prog = _studentProgressMap.value[classId] ?: return false
         val settings = _adminSettings.value
@@ -1189,6 +1210,7 @@ class SupplyChainRepository(
     // Toggle Complete (Admin override or testing)
     fun toggleComplete(classId: String) {
         val studentId = _currentUser.value.id
+        if (isStudentActivityBlocked(studentId)) return
         val prog = _studentProgressMap.value[classId] ?: StudentClassProgress(
             classId = classId,
             studentId = studentId,
@@ -1229,6 +1251,9 @@ class SupplyChainRepository(
         nowMs: Long = System.currentTimeMillis()
     ): Pair<Boolean, String?> {
         val exam = _moduleExams.value.find { it.id == examId } ?: return false to "Exam not found."
+        if (isStudentActivityBlocked(studentId)) {
+            return false to "Your registration is pending ISCEB Admin approval. Exams unlock once approved."
+        }
         val openFrom = exam.openFromMs
         if (openFrom != null && nowMs < openFrom) {
             val df = SimpleDateFormat("MMM dd, yyyy h:mm a", Locale.US)
@@ -1280,6 +1305,24 @@ class SupplyChainRepository(
     ): ExamAttempt {
         val studentId = _currentUser.value.id
         val exam = _moduleExams.value.find { it.id == examId } ?: error("Exam not found: $examId")
+        if (isStudentActivityBlocked(studentId)) {
+            val total = if (exam.totalMarks > 0) exam.totalMarks else exam.questions.sumOf { it.marks }.coerceAtLeast(1)
+            val now = System.currentTimeMillis()
+            return ExamAttempt(
+                attemptId = "blocked-unapproved",
+                examId = examId,
+                studentId = studentId,
+                studentAnswers = emptyMap(),
+                scoreMarks = 0,
+                totalMarks = total,
+                percentage = 0,
+                isPassed = false,
+                startTimeMs = now,
+                submittedTimeMs = now,
+                isAutoSubmittedOnTimeout = isAutoSubmittedOnTimeout,
+                moduleId = exam.moduleId
+            )
+        }
 
         var earnedMarks = 0
         exam.questions.forEach { q ->
@@ -1351,6 +1394,9 @@ class SupplyChainRepository(
         nowMs: Long = System.currentTimeMillis()
     ): Pair<Boolean, String?> {
         val targetAsg = _moduleAssignments.value.find { it.id == assignmentId } ?: return false to "Assignment not found."
+        if (isStudentActivityBlocked(_currentUser.value.id)) {
+            return false to "Your registration is pending ISCEB Admin approval. Assignments unlock once approved."
+        }
         val due = targetAsg.dueDateMs
         if (due != null && nowMs > due) {
             val df = SimpleDateFormat("MMM dd, yyyy h:mm a", Locale.US)
@@ -1365,11 +1411,24 @@ class SupplyChainRepository(
         attachedFileName: String? = null
     ): AssignmentSubmission {
         val student = _currentUser.value
+        val targetAsg = _moduleAssignments.value.find { it.id == assignmentId }
+        if (isStudentActivityBlocked(student.id)) {
+            return AssignmentSubmission(
+                submissionId = "blocked-unapproved",
+                assignmentId = assignmentId,
+                studentId = student.id,
+                studentName = student.fullName,
+                submissionText = "",
+                attachedFileName = null,
+                submissionTimestamp = System.currentTimeMillis(),
+                moduleId = targetAsg?.moduleId ?: "",
+                status = SubmissionStatus.PENDING
+            )
+        }
         val existing = _assignmentSubmissions.value.find { it.assignmentId == assignmentId && it.studentId == student.id }
         if (existing != null && existing.isGraded) {
             return existing
         }
-        val targetAsg = _moduleAssignments.value.find { it.id == assignmentId }
         val safeSubId = existing?.submissionId ?: "sub_${assignmentId}_${student.id}".replace(Regex("[^a-zA-Z0-9_\\-]"), "_")
         val submission = AssignmentSubmission(
             submissionId = safeSubId,
@@ -1427,6 +1486,21 @@ class SupplyChainRepository(
         val settings = _adminSettings.value
         val reqModules = settings.requiredModuleIds
         val requiredClasses = _classes.value.filter { reqModules.contains(it.moduleId) }
+
+        if (isStudentActivityBlocked(studentId)) {
+            return CertificateEligibility(
+                isEligible = false,
+                completedRequiredCount = 0,
+                totalRequiredCount = requiredClasses.size,
+                missingClasses = requiredClasses.map { it.title },
+                allQuizzesPassed = false,
+                mandatoryExamsPassed = false,
+                finalProjectSubmitted = false,
+                existingCertificate = null,
+                status = CertificationEligibilityStatus.NOT_YET_ELIGIBLE,
+                remainingRequirements = listOf("Pending ISCEB Admin approval — not yet an approved ISCEB student")
+            )
+        }
 
         val studentProgress = readProgressMapForStudent(studentId)
         val completedClasses = requiredClasses.filter {
@@ -1517,7 +1591,7 @@ class SupplyChainRepository(
     }
 
     fun autoIssueCertificateIfEligible(studentId: String = _currentUser.value.id): CertificateRecord? {
-        if (studentId == guestProfile.id || DEMO_ACCOUNT_IDS.contains(studentId)) return null
+        if (studentId == guestProfile.id || DEMO_ACCOUNT_IDS.contains(studentId) || isStudentActivityBlocked(studentId)) return null
         val anyExisting = _issuedCertificates.value.find { it.studentId == studentId }
         if (anyExisting != null) return anyExisting // Strict single issuance (also respects revoked lock)
         val eligibility = evaluateCertificateEligibility(studentId)
@@ -1553,7 +1627,7 @@ class SupplyChainRepository(
     }
 
     fun generateCertificateForStudent(studentId: String = _currentUser.value.id): CertificateRecord? {
-        if (studentId == guestProfile.id) return null
+        if (studentId == guestProfile.id || isStudentActivityBlocked(studentId)) return null
         val settings = _adminSettings.value
         if (!settings.certificatesEnabled) return null
         val eligibility = evaluateCertificateEligibility(studentId)
@@ -1709,6 +1783,7 @@ class SupplyChainRepository(
             _currentUser.value = remote
             _hasSignedInAccount.value = true
             prefs.edit().putString("active_account_id", remote.id).apply()
+            loadStudentProgress(remote.id)
         }
     }
 
@@ -2579,6 +2654,7 @@ class SupplyChainRepository(
     // Fast-track Demo Completion
     fun fastTrackCompleteAllClasses() {
         val studentId = _currentUser.value.id
+        if (isStudentActivityBlocked(studentId)) return
         val updatedMap = _studentProgressMap.value.toMutableMap()
         val allIds = _classes.value.map { it.id }.toSet()
 

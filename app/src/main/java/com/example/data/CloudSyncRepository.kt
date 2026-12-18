@@ -315,7 +315,7 @@ class CloudSyncRepository(
                     if (profile.designation.isNotBlank()) put("designation", profile.designation.take(200))
                     if (profile.mobileNumber.isNotBlank()) put("mobileNumber", profile.mobileNumber.take(64))
                     put("enrolledProgram", profile.enrolledProgram.ifBlank { "Post Graduate Diploma (PGD) in Supply Chain Management (SCM)" }.take(200))
-                    put("accountStatus", if (allowRoleAndPrivileges) profile.accountStatus.name else AccountStatus.ACTIVE.name)
+                    put("accountStatus", if (allowRoleAndPrivileges) profile.accountStatus.name else AccountStatus.PENDING_VERIFICATION.name)
                     put("isVerified", if (allowRoleAndPrivileges) profile.isVerified else false)
                     put("assignedModuleIds", if (allowRoleAndPrivileges) profile.assignedModuleIds.toList().take(50) else emptyList<String>())
                     put("createdAt", FieldValue.serverTimestamp())

@@ -134,6 +134,8 @@ fun AdminPanelScreen(
     onPreviewDemoCertificate: () -> Unit = {},
     onDownloadDemoCertificatePdf: () -> Unit = {},
     onDownloadCertificatePdf: (CertificateRecord) -> Unit = onOpenCertificatePdf,
+    onApproveStudent: (userId: String) -> Unit = {},
+    onRejectStudent: (userId: String) -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     BackHandler { onBack() }
@@ -280,7 +282,8 @@ fun AdminPanelScreen(
             0 -> {
                 // Overview Dashboard
                 item {
-                    val studentCount = registeredAccounts.count { it.role == UserRole.STUDENT }
+                    val approvedStudentCount = registeredAccounts.count { it.role == UserRole.STUDENT && it.isApprovedStudent }
+                    val pendingApprovalCount = registeredAccounts.count { it.isPendingApproval }
                     val teacherCount = registeredAccounts.count { it.role == UserRole.TEACHER }
                     val pendingGrades = assignmentSubmissions.count { !it.isGraded }
                     val validCerts = issuedCertificates.count { it.status == CertificateStatus.VALID }
@@ -290,12 +293,55 @@ fun AdminPanelScreen(
                         verticalArrangement = Arrangement.spacedBy(10.dp)
                     ) {
                         Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                            AdminMetricTile("Registered Students", "$studentCount", Modifier.weight(1f))
-                            AdminMetricTile("Faculty Teachers", "$teacherCount", Modifier.weight(1f))
+                            AdminMetricTile("Approved Students", "$approvedStudentCount", Modifier.weight(1f))
+                            AdminMetricTile("Pending Approvals", "$pendingApprovalCount", Modifier.weight(1f))
                         }
                         Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                            AdminMetricTile("Pending Grading", "$pendingGrades", Modifier.weight(1f))
+                            AdminMetricTile("Faculty Teachers", "$teacherCount", Modifier.weight(1f))
                             AdminMetricTile("Valid Certificates", "$validCerts", Modifier.weight(1f))
+                        }
+                        AdminMetricTile("Pending Assignment Grading", "$pendingGrades", Modifier.fillMaxWidth())
+
+                        if (pendingApprovalCount > 0) {
+                            Card(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .testTag("card_admin_overview_pending_alert"),
+                                shape = RoundedCornerShape(14.dp),
+                                colors = CardDefaults.cardColors(containerColor = Color(0xFFFFFBEB))
+                            ) {
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(14.dp),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        Text(
+                                            text = "$pendingApprovalCount Student Registration(s) Awaiting Approval",
+                                            fontWeight = FontWeight.Bold,
+                                            fontSize = 13.sp,
+                                            color = NavyDark
+                                        )
+                                        Text(
+                                            text = "Unapproved students cannot track progress, submit tasks, or earn certificates.",
+                                            fontSize = 11.sp,
+                                            color = Color(0xFF475569)
+                                        )
+                                    }
+                                    Spacer(modifier = Modifier.width(8.dp))
+                                    Button(
+                                        onClick = { selectedTab = 1 },
+                                        colors = ButtonDefaults.buttonColors(containerColor = NavyPrimary, contentColor = GoldMetallic),
+                                        modifier = Modifier
+                                            .heightIn(min = 48.dp)
+                                            .testTag("btn_admin_review_pending_queue")
+                                    ) {
+                                        Text("Review", fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                                    }
+                                }
+                            }
                         }
                     }
                 }
@@ -509,9 +555,116 @@ fun AdminPanelScreen(
                     }
                 }
 
+                val pendingStudents = registeredAccounts.filter { it.isPendingApproval }
+                val approvedStudents = registeredAccounts.filter { it.role == UserRole.STUDENT && it.isApprovedStudent }
+                val otherAccounts = registeredAccounts.filterNot {
+                    it.role == UserRole.STUDENT && (it.isPendingApproval || it.isApprovedStudent)
+                }
+
+                // Pending Student Approvals Queue
                 item {
                     Text(
-                        text = "Registered Users & Staff Directory (${registeredAccounts.size})",
+                        text = "Pending Student Approvals (${pendingStudents.size})",
+                        fontWeight = FontWeight.Bold,
+                        fontSize = 14.sp,
+                        color = GoldDark,
+                        modifier = Modifier.padding(horizontal = 16.dp)
+                    )
+                }
+
+                if (pendingStudents.isEmpty()) {
+                    item {
+                        Card(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 16.dp)
+                                .testTag("card_admin_pending_empty"),
+                            shape = RoundedCornerShape(14.dp),
+                            colors = CardDefaults.cardColors(containerColor = Color.White)
+                        ) {
+                            Text(
+                                text = "No student registrations waiting for approval right now.",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = Color(0xFF64748B),
+                                modifier = Modifier.padding(14.dp)
+                            )
+                        }
+                    }
+                } else {
+                    items(pendingStudents, key = { "pending_${it.id}" }) { account ->
+                        Card(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 16.dp)
+                                .testTag("card_admin_pending_student_${account.id}"),
+                            shape = RoundedCornerShape(14.dp),
+                            colors = CardDefaults.cardColors(containerColor = Color(0xFFFFFBEB))
+                        ) {
+                            Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        Text(
+                                            text = account.fullName,
+                                            fontWeight = FontWeight.Bold,
+                                            fontSize = 14.sp,
+                                            color = NavyDark
+                                        )
+                                        Text(
+                                            text = "${account.email} • ${account.studentId.ifBlank { account.id }}",
+                                            fontSize = 11.sp,
+                                            color = Color(0xFF475569)
+                                        )
+                                        if (account.mobileNumber.isNotBlank() || account.organization.isNotBlank()) {
+                                            Text(
+                                                text = listOf(account.organization, account.mobileNumber).filter { it.isNotBlank() }.joinToString(" • "),
+                                                fontSize = 10.5.sp,
+                                                color = Color(0xFF64748B)
+                                            )
+                                        }
+                                    }
+                                    Surface(shape = RoundedCornerShape(8.dp), color = GoldSoft) {
+                                        Text(
+                                            text = "PENDING APPROVAL",
+                                            fontSize = 10.sp,
+                                            fontWeight = FontWeight.Bold,
+                                            color = GoldDark,
+                                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
+                                        )
+                                    }
+                                }
+                                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+                                    Button(
+                                        onClick = { onApproveStudent(account.id) },
+                                        colors = ButtonDefaults.buttonColors(containerColor = SuccessGreen, contentColor = Color.White),
+                                        modifier = Modifier
+                                            .weight(1f)
+                                            .heightIn(min = 48.dp)
+                                            .testTag("btn_admin_approve_student_${account.id}")
+                                    ) {
+                                        Text("Approve Student", fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                                    }
+                                    OutlinedButton(
+                                        onClick = { onRejectStudent(account.id) },
+                                        modifier = Modifier
+                                            .heightIn(min = 48.dp)
+                                            .testTag("btn_admin_reject_student_${account.id}")
+                                    ) {
+                                        Text("Reject", fontSize = 12.sp, color = DangerRed, fontWeight = FontWeight.Bold)
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+
+                // Approved ISCEB Students List
+                item {
+                    Text(
+                        text = "Approved ISCEB Students List (${approvedStudents.size})",
                         fontWeight = FontWeight.Bold,
                         fontSize = 14.sp,
                         color = NavyDark,
@@ -519,7 +672,7 @@ fun AdminPanelScreen(
                     )
                 }
 
-                if (registeredAccounts.isEmpty()) {
+                if (approvedStudents.isEmpty()) {
                     item {
                         Card(
                             modifier = Modifier
@@ -529,7 +682,7 @@ fun AdminPanelScreen(
                             colors = CardDefaults.cardColors(containerColor = Color.White)
                         ) {
                             Text(
-                                text = "No student or teacher accounts registered yet. Students sign up on Profile, or you can authorize a Teacher above.",
+                                text = "No approved ISCEB students yet. Approve a pending student registration above to add them to this official list.",
                                 style = MaterialTheme.typography.bodySmall,
                                 color = Color(0xFF64748B),
                                 modifier = Modifier.padding(16.dp)
@@ -537,7 +690,144 @@ fun AdminPanelScreen(
                         }
                     }
                 } else {
-                    items(registeredAccounts, key = { it.id }) { account ->
+                    items(approvedStudents, key = { it.id }) { account ->
+                        val isEditing = editingUserId == account.id
+                        Card(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 16.dp)
+                                .testTag("card_admin_user_${account.id}"),
+                            shape = RoundedCornerShape(14.dp),
+                            colors = CardDefaults.cardColors(containerColor = Color.White)
+                        ) {
+                            Column(modifier = Modifier.padding(14.dp)) {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        Text(
+                                            text = account.fullName,
+                                            fontWeight = FontWeight.Bold,
+                                            fontSize = 14.sp,
+                                            color = NavyDark
+                                        )
+                                        Text(
+                                            text = "${account.email} • ${account.studentId.ifBlank { account.id }}",
+                                            fontSize = 11.sp,
+                                            color = Color(0xFF475569)
+                                        )
+                                    }
+                                    Surface(
+                                        shape = RoundedCornerShape(8.dp),
+                                        color = Color(0xFFDCFCE7)
+                                    ) {
+                                        Text(
+                                            text = "APPROVED STUDENT",
+                                            fontSize = 10.sp,
+                                            fontWeight = FontWeight.Bold,
+                                            color = SuccessGreen,
+                                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
+                                        )
+                                    }
+                                }
+
+                                Spacer(modifier = Modifier.height(6.dp))
+                                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    OutlinedButton(
+                                        onClick = { editingUserId = if (isEditing) null else account.id },
+                                        modifier = Modifier
+                                            .heightIn(min = 48.dp)
+                                            .testTag("btn_admin_edit_user_${account.id}")
+                                    ) {
+                                        Text(if (isEditing) "Close" else "Manage Access", fontSize = 11.sp, color = NavyPrimary)
+                                    }
+                                }
+
+                                if (isEditing) {
+                                    var draftRole by remember(account.id) { mutableStateOf(account.role) }
+                                    var draftStatus by remember(account.id) { mutableStateOf(account.accountStatus) }
+                                    var draftVerified by remember(account.id) { mutableStateOf(account.isVerified) }
+                                    var draftMods by remember(account.id) { mutableStateOf(account.assignedModuleIds) }
+
+                                    Spacer(modifier = Modifier.height(10.dp))
+                                    Text("Role", fontWeight = FontWeight.SemiBold, fontSize = 11.sp, color = NavyDark)
+                                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                        listOf(UserRole.STUDENT, UserRole.TEACHER).forEach { r ->
+                                            FilterChip(
+                                                selected = draftRole == r,
+                                                onClick = { draftRole = r },
+                                                label = { Text(r.name, fontSize = 11.sp) }
+                                            )
+                                        }
+                                    }
+                                    Text("Account Status", fontWeight = FontWeight.SemiBold, fontSize = 11.sp, color = NavyDark)
+                                    FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                        AccountStatus.entries.forEach { st ->
+                                            FilterChip(
+                                                selected = draftStatus == st,
+                                                onClick = { draftStatus = st },
+                                                label = { Text(st.displayLabel, fontSize = 11.sp) }
+                                            )
+                                        }
+                                    }
+                                    Row(verticalAlignment = Alignment.CenterVertically) {
+                                        Checkbox(
+                                            checked = draftVerified,
+                                            onCheckedChange = { draftVerified = it },
+                                            colors = CheckboxDefaults.colors(checkedColor = NavyPrimary)
+                                        )
+                                        Text("Verified ISCEB Account", fontSize = 12.sp, color = NavyDark)
+                                    }
+                                    if (draftRole == UserRole.TEACHER) {
+                                        FlowRow(
+                                            horizontalArrangement = Arrangement.spacedBy(4.dp),
+                                            verticalArrangement = Arrangement.spacedBy(4.dp)
+                                        ) {
+                                            modules.sortedBy { it.number }.forEach { mod ->
+                                                val assigned = draftMods.contains(mod.id)
+                                                FilterChip(
+                                                    selected = assigned,
+                                                    onClick = {
+                                                        draftMods = if (assigned) draftMods - mod.id else draftMods + mod.id
+                                                    },
+                                                    label = { Text("M${mod.number}", fontSize = 10.sp) }
+                                                )
+                                            }
+                                        }
+                                    }
+                                    Button(
+                                        onClick = {
+                                            onUpdateUserAccess(account.id, draftRole, draftStatus, draftVerified, draftMods)
+                                            editingUserId = null
+                                        },
+                                        colors = ButtonDefaults.buttonColors(containerColor = NavyPrimary),
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .heightIn(min = 48.dp)
+                                            .testTag("btn_admin_save_user_${account.id}")
+                                    ) {
+                                        Text("Apply Role & Status", color = GoldMetallic, fontWeight = FontWeight.Bold)
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+
+                // Faculty & Suspended / Other Accounts
+                if (otherAccounts.isNotEmpty()) {
+                    item {
+                        Text(
+                            text = "Faculty & Other Accounts (${otherAccounts.size})",
+                            fontWeight = FontWeight.Bold,
+                            fontSize = 14.sp,
+                            color = NavyDark,
+                            modifier = Modifier.padding(horizontal = 16.dp)
+                        )
+                    }
+                    items(otherAccounts, key = { it.id }) { account ->
                         val isEditing = editingUserId == account.id
                         Card(
                             modifier = Modifier
@@ -598,6 +888,17 @@ fun AdminPanelScreen(
                                             .testTag("btn_admin_edit_user_${account.id}")
                                     ) {
                                         Text(if (isEditing) "Close" else "Manage Access", fontSize = 11.sp, color = NavyPrimary)
+                                    }
+                                    if (account.role == UserRole.STUDENT && !account.isApprovedStudent) {
+                                        Button(
+                                            onClick = { onApproveStudent(account.id) },
+                                            colors = ButtonDefaults.buttonColors(containerColor = SuccessGreen, contentColor = Color.White),
+                                            modifier = Modifier
+                                                .heightIn(min = 48.dp)
+                                                .testTag("btn_admin_approve_student_${account.id}")
+                                        ) {
+                                            Text("Approve Student", fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                                        }
                                     }
                                     if (account.role == UserRole.TEACHER && account.accountStatus == AccountStatus.ACTIVE) {
                                         TextButton(
@@ -788,10 +1089,10 @@ fun AdminPanelScreen(
                                 )
                             }
                             Spacer(modifier = Modifier.height(6.dp))
-                            val studentAccounts = registeredAccounts.filter { it.role == UserRole.STUDENT }
+                            val studentAccounts = registeredAccounts.filter { it.role == UserRole.STUDENT && it.isApprovedStudent }
                             if (studentAccounts.isEmpty()) {
                                 Text(
-                                    text = "No enrolled student accounts found yet.",
+                                    text = "No approved ISCEB student accounts found yet.",
                                     style = MaterialTheme.typography.bodySmall,
                                     color = Color(0xFF64748B)
                                 )

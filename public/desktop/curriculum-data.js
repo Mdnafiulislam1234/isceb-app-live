@@ -8,9 +8,9 @@ export const FIREBASE_CONFIG = {
 };
 
 export const AVAILABLE_USERS = [
-  { id: "student-1", fullName: "Ayman Rahman", email: "ayman.rahman@isceb.org", role: "STUDENT", organization: "ISCEB PGD Candidate", designation: "PGD Candidate" },
-  { id: "student-2", fullName: "Arham Hossain", email: "arham.hossain@freightcorp.com", role: "STUDENT", organization: "Pacific Maritime Forwarding", designation: "PGD Candidate" },
-  { id: "student-3", fullName: "Zayan Ahmed", email: "zayan.ahmed@dhakalogistics.com", role: "STUDENT", organization: "Apex SCM Bangladesh", designation: "PGD Candidate" },
+  { id: "student-1", fullName: "Ayman Rahman", email: "ayman.rahman@isceb.org", role: "STUDENT", accountStatus: "ACTIVE", isVerified: true, organization: "ISCEB PGD Candidate", designation: "PGD Candidate" },
+  { id: "student-2", fullName: "Arham Hossain", email: "arham.hossain@freightcorp.com", role: "STUDENT", accountStatus: "ACTIVE", isVerified: true, organization: "Pacific Maritime Forwarding", designation: "PGD Candidate" },
+  { id: "student-3", fullName: "Zayan Ahmed", email: "zayan.ahmed@dhakalogistics.com", role: "STUDENT", accountStatus: "ACTIVE", isVerified: true, organization: "Apex SCM Bangladesh", designation: "PGD Candidate" },
   { id: "admin-2", fullName: "Md. Amirul Islam", email: "amirul.islam@isceb.org", role: "ADMIN", organization: "Head of Supply Chain Management at BRB Group", designation: "Founder of ISCEB", additionalRole: "Lead Trainer of ISCEB", mobileNumber: "01715-282905" },
   { id: "admin-1", fullName: "Md. Nafiul Islam Nahin", email: "www.mdnafiulislam@gmail.com", role: "ADMIN", organization: "ISCEB App Engineering", designation: "Developer of ISCEB App" }
 ];
@@ -932,7 +932,7 @@ export function buildFirestoreUserAccountPayload({
       email: safeEmail.length >= 3 ? safeEmail : `${safeUid}@isceb.org`,
       role: "STUDENT",
       enrolledProgram: safeProgram,
-      accountStatus: "ACTIVE",
+      accountStatus: "PENDING_VERIFICATION",
       isVerified: false,
       assignedModuleIds: []
     };
@@ -1528,7 +1528,8 @@ export function evaluateCertificateEligibility({
   examAttempts = [],
   assignments = INITIAL_ASSIGNMENTS,
   assignmentSubmissionsMap = {},
-  isGuest = false
+  isGuest = false,
+  isApprovedStudent = true
 } = {}) {
   const safeClasses = Array.isArray(classes) && classes.length ? classes : INITIAL_CLASSES;
   const safeExams = Array.isArray(exams) ? exams : [];
@@ -1537,31 +1538,40 @@ export function evaluateCertificateEligibility({
   const safeProgress = completedMap && typeof completedMap === "object" ? completedMap : {};
   const safeSubMap = assignmentSubmissionsMap && typeof assignmentSubmissionsMap === "object" ? assignmentSubmissionsMap : {};
 
+  const activityAllowed = !isGuest && Boolean(isApprovedStudent);
   const totalClasses = safeClasses.length || 48;
-  const completedClasses = safeClasses.filter((cls) => Boolean(safeProgress[cls.id]?.completed)).length;
-  const allClassesCompleted = totalClasses > 0 && completedClasses >= totalClasses;
+  const completedClasses = activityAllowed
+    ? safeClasses.filter((cls) => Boolean(safeProgress[cls.id]?.completed)).length
+    : 0;
+  const allClassesCompleted = activityAllowed && totalClasses > 0 && completedClasses >= totalClasses;
 
   const totalExams = safeExams.length;
-  const passedExamIds = new Set(
-    safeAttempts
-      .filter((a) => a && (a.passed === true || a.isPassed === true))
-      .map((a) => a.examId)
-  );
-  const passedExamsCount = safeExams.filter((ex) => passedExamIds.has(ex.id)).length;
-  const allExamsPassed = totalExams === 0 || passedExamsCount >= totalExams;
+  const passedExamIds = activityAllowed
+    ? new Set(
+        safeAttempts
+          .filter((a) => a && (a.passed === true || a.isPassed === true))
+          .map((a) => a.examId)
+      )
+    : new Set();
+  const passedExamsCount = activityAllowed ? safeExams.filter((ex) => passedExamIds.has(ex.id)).length : 0;
+  const allExamsPassed = activityAllowed && (totalExams === 0 || passedExamsCount >= totalExams);
 
   const totalAssignments = safeAssignments.length;
-  const submittedAssignmentsCount = safeAssignments.filter((asg) => {
-    const sub = safeSubMap[asg.id];
-    return Boolean(sub && (String(sub.text || "").trim().length > 0 || Number(sub.submittedAt || 0) > 0));
-  }).length;
-  const allAssignmentsSubmitted = totalAssignments === 0 || submittedAssignmentsCount >= totalAssignments;
+  const submittedAssignmentsCount = activityAllowed
+    ? safeAssignments.filter((asg) => {
+        const sub = safeSubMap[asg.id];
+        return Boolean(sub && (String(sub.text || "").trim().length > 0 || Number(sub.submittedAt || 0) > 0));
+      }).length
+    : 0;
+  const allAssignmentsSubmitted = activityAllowed && (totalAssignments === 0 || submittedAssignmentsCount >= totalAssignments);
 
-  const eligible = !isGuest && allClassesCompleted && allExamsPassed && allAssignmentsSubmitted;
+  const eligible = activityAllowed && allClassesCompleted && allExamsPassed && allAssignmentsSubmitted;
 
   const missingRequirements = [];
   if (isGuest) {
     missingRequirements.push("Register & sign in with your Student account");
+  } else if (!isApprovedStudent) {
+    missingRequirements.push("ISCEB Admin Panel approval required before progress, exams, or certificates unlock");
   }
   if (!allClassesCompleted) {
     missingRequirements.push(`Complete all ${totalClasses} classes (${completedClasses}/${totalClasses} completed)`);

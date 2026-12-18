@@ -554,8 +554,63 @@ function isAdminUser() {
   return Boolean(verifiedAdminSessionId && getActiveUser().role === "ADMIN");
 }
 
-function isGuestUser() {
-  return !isAdminUser() && getActiveUser().id === GUEST_USER.id;
+function isGuestUser(user = getActiveUser()) {
+  return !isAdminUser() && (!user || user.id === GUEST_USER.id || user.role === "GUEST");
+}
+
+function isApprovedStudentUser(user = getActiveUser()) {
+  if (!user) return false;
+  if (user.role === "ADMIN" || isAdminUser()) return true;
+  if (user.role === "GUEST" || user.id === GUEST_USER.id) return false;
+  if (user.role === "TEACHER") return String(user.accountStatus || "ACTIVE").toUpperCase() === "ACTIVE";
+  return (
+    user.role === "STUDENT" &&
+    String(user.accountStatus || "PENDING_VERIFICATION").toUpperCase() === "ACTIVE" &&
+    Boolean(user.isVerified)
+  );
+}
+
+function isPendingStudentApproval(user = getActiveUser()) {
+  if (!user || isAdminUser() || isGuestUser(user)) return false;
+  return user.role === "STUDENT" && !isApprovedStudentUser(user);
+}
+
+function canActiveUserRecordActivity(user = getActiveUser()) {
+  if (isAdminUser()) return true;
+  return isApprovedStudentUser(user);
+}
+
+function getActivityBlockedMessage(actionLabel = "this action") {
+  const user = getActiveUser();
+  if (isGuestUser(user)) {
+    return `Register as an ISCEB student and get Admin Panel approval before using ${actionLabel}.`;
+  }
+  const isSuspended = String(user?.accountStatus || "").toUpperCase() === "SUSPENDED";
+  return isSuspended
+    ? `Your ISCEB registration is inactive/not approved. Contact Admin before using ${actionLabel}.`
+    : `Pending ISCEB Admin approval: You can view classes now, but ${actionLabel} unlocks only after Admin approves your account.`;
+}
+
+function renderPendingApprovalBanner(contextLabel = "this workspace") {
+  if (!isPendingStudentApproval()) return "";
+  const user = getActiveUser();
+  const isSuspended = String(user?.accountStatus || "").toUpperCase() === "SUSPENDED";
+  return `
+    <div class="card" id="pendingApprovalBanner" style="margin-bottom: 14px; background: ${isSuspended ? "#FEF2F2" : "#FFFBEB"}; border: 1.5px solid ${isSuspended ? "#FCA5A5" : "#F59E0B"};">
+      <div style="display: flex; justify-content: space-between; align-items: flex-start; gap: 12px; flex-wrap: wrap;">
+        <div style="min-width: 0; flex: 1 1 260px;">
+          <span class="badge ${isSuspended ? "badge-err" : "badge-warn"}">${isSuspended ? "NOT APPROVED • INACTIVE" : "PENDING ISCEB ADMIN APPROVAL"}</span>
+          <h3 style="margin: 6px 0 4px; color: var(--navy); font-size: 15.5px;">
+            ${isSuspended ? "Your ISCEB student account is not currently approved" : "Waiting for ISCEB Admin Panel approval"}
+          </h3>
+          <p style="margin: 0; font-size: 13px; color: #334155; line-height: 1.5;">
+            Until an ISCEB Administrator approves your registration from the Admin Panel, you are not enrolled as an official ISCEB student. You can still browse and view classes in ${escapeHtml(contextLabel)}, but progress, tasks, exams, Discussion Box posting, and certificate generation remain locked.
+          </p>
+        </div>
+        <button type="button" class="btn btn-outline btn-sm" data-nav="profile">Approval Status</button>
+      </div>
+    </div>
+  `;
 }
 
 function registerOrSignInCustomStudent({ fullName, email, mobileNumber, organization, enrolledProgram, photoUrl }) {
@@ -573,13 +628,17 @@ function registerOrSignInCustomStudent({ fullName, email, mobileNumber, organiza
   const existingCustom = (state.customStudents || []).find(
     (s) => String(s.email || "").trim().toLowerCase() === normalizedEmail
   );
+  let activeStudent = null;
   if (existingCustom) {
     existingCustom.fullName = cleanName;
     if (mobileNumber) existingCustom.mobileNumber = mobileNumber.trim();
     if (organization) existingCustom.organization = organization.trim();
     if (enrolledProgram) existingCustom.enrolledProgram = enrolledProgram.trim();
     if (photoUrl) existingCustom.photoUrl = photoUrl;
+    if (!existingCustom.accountStatus) existingCustom.accountStatus = "PENDING_VERIFICATION";
+    if (typeof existingCustom.isVerified !== "boolean") existingCustom.isVerified = false;
     state.activeUserId = existingCustom.id;
+    activeStudent = existingCustom;
   } else {
     const serialNum = String(1000 + Math.floor(Math.random() * 8999));
     const newStudent = {
@@ -588,24 +647,29 @@ function registerOrSignInCustomStudent({ fullName, email, mobileNumber, organiza
       fullName: cleanName,
       email: cleanEmail,
       mobileNumber: String(mobileNumber || "").trim(),
-      organization: String(organization || "").trim() || "ISCEB Enrolled Professional",
+      organization: String(organization || "").trim() || "ISCEB Registered Applicant",
       designation: "PGD Candidate",
       enrolledProgram: String(enrolledProgram || "").trim() || GUEST_USER.enrolledProgram,
       photoUrl: photoUrl || "",
       role: "STUDENT",
-      isVerified: true
+      accountStatus: "PENDING_VERIFICATION",
+      isVerified: false
     };
     state.customStudents = [newStudent, ...(state.customStudents || [])];
     state.activeUserId = newStudent.id;
+    activeStudent = newStudent;
   }
   pendingStudentPhotoDataUrl = "";
   saveState();
   syncAccountSwitcherOptions();
   render();
-  showToast(`Signed in as ${cleanName}`);
-  const createdOrUpdated = (state.customStudents || []).find((s) => s.id === state.activeUserId);
-  if (createdOrUpdated && cloudUser) {
-    syncStudentAccountToFirestore(createdOrUpdated);
+  if (activeStudent && isApprovedStudentUser(activeStudent)) {
+    showToast(`Signed in as ${cleanName} (Approved ISCEB Student)`);
+  } else {
+    showToast(`Registered as ${cleanName} — Pending ISCEB Admin approval before progress & certificates unlock.`);
+  }
+  if (activeStudent && cloudUser) {
+    syncStudentAccountToFirestore(activeStudent);
   }
   return true;
 }
@@ -871,11 +935,16 @@ function presentMediaPreviewModal(media, resolvedUrl, blob = null, options = {})
   const isAudio = upperType === "AUDIO" || /\.(mp3|m4a|wav|aac|ogg|flac)$/i.test(lowerName);
   const isImage = upperType === "IMAGE" || /\.(png|jpe?g|webp|gif|bmp)$/i.test(lowerName);
 
-  const trackEngagement = Boolean(classId && !isAdminUser());
+  const trackEngagement = Boolean(classId && !isAdminUser() && canActiveUserRecordActivity());
   const engagementBarHtml = trackEngagement
     ? `<div id="mediaEngagementTrackerBar" style="background: #F4F7FC; border: 1px solid #C7D7EE; border-radius: 10px; padding: 6px 10px; margin-bottom: 6px; display: flex; justify-content: space-between; align-items: center; gap: 8px; flex-wrap: wrap; font-size: 11.5px; font-weight: 700; color: var(--navy); flex-shrink: 0;">
          <span id="mediaEngagementProgressLabel">Active Study Verification: Tracking...</span>
          <span id="mediaEngagementStateBadge" class="badge badge-ok">Active</span>
+       </div>`
+    : classId && !isAdminUser()
+    ? `<div id="mediaEngagementTrackerBar" style="background: #FFFBEB; border: 1px solid #F59E0B; border-radius: 10px; padding: 6px 10px; margin-bottom: 6px; display: flex; justify-content: space-between; align-items: center; gap: 8px; flex-wrap: wrap; font-size: 11.5px; font-weight: 700; color: #92400E; flex-shrink: 0;">
+         <span>Class View Only — Pending ISCEB Admin Approval (Progress Not Recorded)</span>
+         <span class="badge badge-warn">Locked</span>
        </div>`
     : "";
 
@@ -1313,6 +1382,27 @@ function getUserProgressMap() {
 }
 
 function getClassProgress(classId) {
+  if (!canActiveUserRecordActivity()) {
+    return {
+      classId,
+      completed: false,
+      activeSeconds: 0,
+      idleExcludedSeconds: 0,
+      pdfReadingSeconds: 0,
+      visitedPdfPages: [],
+      totalPdfPages: 0,
+      maxPlaybackPercent: 0,
+      isPdfConfirmed: false,
+      lastPlaybackPositionMs: 0,
+      startTimeMs: 0,
+      lastActiveTimeMs: 0,
+      completionTimestamp: null,
+      quizScore: null,
+      quizPassed: false,
+      localNotes: "",
+      localAttachments: []
+    };
+  }
   const map = getUserProgressMap();
   const base = map[classId] || {};
   return {
@@ -1337,6 +1427,7 @@ function getClassProgress(classId) {
 }
 
 function updateClassProgress(classId, updater) {
+  if (!canActiveUserRecordActivity()) return;
   const map = getUserProgressMap();
   const prev = getClassProgress(classId);
   map[classId] = { ...prev, ...updater, lastActiveTimeMs: Date.now() };
@@ -1515,10 +1606,13 @@ function stopActiveMediaEngagementSession(shouldSync = true) {
 
 function getOverallStats() {
   const user = getActiveUser();
-  const map = getUserProgressMap();
-  const totalSeconds = Object.values(map).reduce((sum, item) => sum + Number(item.activeSeconds || 0), 0);
-  const attempts = state.examAttemptsByUser[user.id] || [];
-  const assignmentSubmissions = state.assignmentSubmissionsByUser[user.id] || {};
+  const activityAllowed = canActiveUserRecordActivity(user);
+  const map = activityAllowed ? getUserProgressMap() : {};
+  const totalSeconds = activityAllowed
+    ? Object.values(map).reduce((sum, item) => sum + Number(item.activeSeconds || 0), 0)
+    : 0;
+  const attempts = activityAllowed ? (state.examAttemptsByUser[user.id] || []) : [];
+  const assignmentSubmissions = activityAllowed ? (state.assignmentSubmissionsByUser[user.id] || {}) : {};
   const avgExam = attempts.length
     ? Math.round(attempts.reduce((s, a) => s + Number(a.percentage || 0), 0) / attempts.length)
     : 0;
@@ -1530,8 +1624,8 @@ function getOverallStats() {
     const mod = state.modules.find((m) => m.id === c.moduleId);
     return mod?.part === "PART_2_ADVANCE";
   });
-  const part1Done = part1Classes.filter((c) => map[c.id]?.completed).length;
-  const part2Done = part2Classes.filter((c) => map[c.id]?.completed).length;
+  const part1Done = activityAllowed ? part1Classes.filter((c) => map[c.id]?.completed).length : 0;
+  const part2Done = activityAllowed ? part2Classes.filter((c) => map[c.id]?.completed).length : 0;
   const eligibility = evaluateCertificateEligibility({
     classes: state.classes,
     completedMap: map,
@@ -1539,7 +1633,8 @@ function getOverallStats() {
     examAttempts: attempts,
     assignments: state.assignments,
     assignmentSubmissionsMap: assignmentSubmissions,
-    isGuest: isGuestUser()
+    isGuest: isGuestUser(user),
+    isApprovedStudent: activityAllowed
   });
   const totalClasses = eligibility.totalClasses;
   const completedCount = eligibility.completedClasses;
@@ -1608,7 +1703,7 @@ function closeModal() {
   if (closedMediaCid) {
     const cls = state.classes.find((c) => c.id === closedMediaCid);
     const cur = getClassProgress(closedMediaCid);
-    if (cls && !isAdminUser() && !cur.completed) {
+    if (cls && !isAdminUser() && canActiveUserRecordActivity() && !cur.completed) {
       const ver = getLectureVerificationStatus(cls, cur);
       if (ver.readyToComplete) {
         updateClassProgress(closedMediaCid, { completed: true, completionTimestamp: Date.now() });
@@ -1810,8 +1905,55 @@ function startLiveCloudListeners(fb) {
       },
       () => {}
     );
-    liveCloudUnsubscribers.push(unsubManifest, unsubCatalog, unsubDiscussions, unsubReplies);
+    const unsubOwnUser = onSnapshot(
+      doc(fb.db, "users", cloudUser.uid),
+      (snap) => {
+        if (!snap.exists()) return;
+        applyRemoteOwnUserApproval(snap.data());
+      },
+      () => {}
+    );
+    liveCloudUnsubscribers.push(unsubManifest, unsubCatalog, unsubDiscussions, unsubReplies, unsubOwnUser);
   } catch (_) {}
+}
+
+function applyRemoteOwnUserApproval(remoteData) {
+  if (!remoteData || isAdminUser()) return;
+  const active = getActiveUser();
+  if (!active || active.id === GUEST_USER.id || active.role === "ADMIN") return;
+  const remoteEmail = String(remoteData.email || "").trim().toLowerCase();
+  const activeEmail = String(active.email || "").trim().toLowerCase();
+  if (remoteEmail && activeEmail && remoteEmail !== activeEmail) return;
+
+  const nextStatus = String(remoteData.accountStatus || "PENDING_VERIFICATION").toUpperCase();
+  const nextVerified = Boolean(remoteData.isVerified);
+  const wasApproved = isApprovedStudentUser(active);
+  const updated = {
+    ...active,
+    studentId: remoteData.studentId || active.studentId,
+    role: remoteData.role || active.role || "STUDENT",
+    accountStatus: nextStatus,
+    isVerified: nextVerified
+  };
+  const idx = (state.customStudents || []).findIndex((s) => s.id === active.id);
+  if (idx >= 0) {
+    state.customStudents[idx] = updated;
+  } else {
+    state.customStudents = [updated, ...(state.customStudents || [])];
+  }
+  const changed = active.accountStatus !== updated.accountStatus || Boolean(active.isVerified) !== nextVerified;
+  if (changed) {
+    saveState();
+    syncAccountSwitcherOptions();
+    updateChromeBadges();
+    render();
+    if (!wasApproved && isApprovedStudentUser(updated)) {
+      showToast("Approved by ISCEB Admin! All coursework progress, exams, and certificates are now unlocked.");
+      pullOwnStudentProgressFromFirestore().catch(() => {});
+    } else if (wasApproved && !isApprovedStudentUser(updated)) {
+      showToast("Your ISCEB student account was set to pending/suspended by Admin.", true);
+    }
+  }
 }
 
 async function initFirebaseSdk() {
@@ -1887,7 +2029,7 @@ async function initFirebaseSdk() {
 }
 
 async function syncStudentClassProgressToFirestore(classId) {
-  if (!classId || isAdminUser() || isGuestUser()) return false;
+  if (!classId || isAdminUser() || isGuestUser() || !canActiveUserRecordActivity()) return false;
   const fb = await initFirebaseSdk();
   if (!fb || !cloudUser) return false;
   const authEmail = String(cloudUser.email || "").trim().toLowerCase();
@@ -1921,7 +2063,7 @@ async function syncStudentClassProgressToFirestore(classId) {
 }
 
 async function syncExamAttemptToFirestore(attemptRecord) {
-  if (!attemptRecord || isAdminUser() || isGuestUser()) return false;
+  if (!attemptRecord || isAdminUser() || isGuestUser() || !canActiveUserRecordActivity()) return false;
   const fb = await initFirebaseSdk();
   if (!fb || !cloudUser) return false;
   try {
@@ -1951,7 +2093,7 @@ async function syncExamAttemptToFirestore(attemptRecord) {
 }
 
 async function pullOwnStudentProgressFromFirestore() {
-  if (isAdminUser() || isGuestUser()) return;
+  if (isAdminUser() || isGuestUser() || !canActiveUserRecordActivity()) return;
   const fb = await initFirebaseSdk();
   if (!fb || !cloudUser) return;
   const activeId = getActiveUser().id;
@@ -2004,7 +2146,8 @@ async function syncStudentAccountToFirestore(studentProfile, options = {}) {
     const ref = doc(fb.db, "users", cloudUser.uid);
     const snap = await getDoc(ref);
     const isCreate = !snap.exists();
-    const existingRemotePhoto = snap.exists() ? String(snap.data()?.photoUrl || "") : "";
+    const existingRemoteData = snap.exists() ? (snap.data() || {}) : null;
+    const existingRemotePhoto = existingRemoteData ? String(existingRemoteData.photoUrl || "") : "";
     const resolvedPhoto = allowEmptyPhoto
       ? ""
       : (studentProfile.photoUrl || existingRemotePhoto || cloudUser.photoURL || "");
@@ -2014,6 +2157,9 @@ async function syncStudentAccountToFirestore(studentProfile, options = {}) {
         state.customStudents[idx] = { ...state.customStudents[idx], photoUrl: existingRemotePhoto };
         saveState();
       }
+    }
+    if (existingRemoteData) {
+      applyRemoteOwnUserApproval(existingRemoteData);
     }
     const payload = buildFirestoreUserAccountPayload({
       uid: cloudUser.uid,
@@ -2437,10 +2583,16 @@ function updateChromeBadges() {
   if (navDiscussionCount) {
     navDiscussionCount.textContent = String((state.discussions || []).length);
   }
-  document.getElementById("navAdminRoleBadge").textContent = user.role === "ADMIN" ? "Admin" : "Student";
+  document.getElementById("navAdminRoleBadge").textContent = user.role === "ADMIN" ? "Admin" : isPendingStudentApproval(user) ? "Pending" : "Student";
   const navProfileBadge = document.getElementById("navProfileBadge");
   if (navProfileBadge) {
-    navProfileBadge.textContent = isAdminUser() ? "Admin" : isGuestUser() ? "Guest" : "Active";
+    navProfileBadge.textContent = isAdminUser()
+      ? "Admin"
+      : isGuestUser(user)
+      ? "Guest"
+      : isPendingStudentApproval(user)
+      ? "Pending"
+      : "Active";
   }
   document.getElementById("sidebarCurriculumVer").textContent = `Curriculum: ${state.manifest.versionTag || "v1.6.0"}`;
 
@@ -2478,9 +2630,12 @@ function updateChromeBadges() {
     if (isAdminUser()) {
       mobileTopTitle.textContent = user.fullName;
       mobileTopSub.textContent = user.designation || "Administrator";
-    } else if (isGuestUser()) {
+    } else if (isGuestUser(user)) {
       mobileTopTitle.textContent = "ISCEB";
       mobileTopSub.textContent = "Guest Preview • Sign in on Profile";
+    } else if (isPendingStudentApproval(user)) {
+      mobileTopTitle.textContent = "ISCEB";
+      mobileTopSub.textContent = `${user.fullName} • Pending Admin Approval`;
     } else {
       mobileTopTitle.textContent = "ISCEB";
       mobileTopSub.textContent = `${user.fullName} • ${user.studentId || "PGD Candidate"}`;
@@ -2518,6 +2673,7 @@ function renderDashboard() {
 
   return `
     ${renderPwaInstallBanner()}
+    ${renderPendingApprovalBanner("the home dashboard")}
     <div class="card card-navy hero-dashboard-grid">
       <div style="min-width: 0;">
         <span class="badge badge-gold">ISCEB Mobile & Web App • ${escapeHtml(state.manifest.versionTag || "v1.6.0")}</span>
@@ -2678,8 +2834,10 @@ function renderCourses() {
     const ver = getLectureVerificationStatus(selectedClass, prog);
     const activeNow = timerRunning ? isUserActivelyStudyingNow(false) : false;
     const idleNote = prog.idleExcludedSeconds > 0 ? ` • Idle Ignored: ${formatSeconds(prog.idleExcludedSeconds)}` : "";
+    const activityLocked = !canActiveUserRecordActivity();
 
     return `
+      ${renderPendingApprovalBanner("this class")}
       <div class="lecture-detail-topbar">
         <button type="button" class="btn btn-outline btn-sm" data-action="back-to-modules">
           &larr; All Modules &amp; Classes
@@ -2706,17 +2864,21 @@ function renderCourses() {
             <p id="lectureStudyLoggedLabel" style="margin: 0; font-size: 13px; color: var(--muted);">Duration: ${escapeHtml(selectedClass.durationMinutes)} mins • Study Logged: ${formatSeconds(prog.activeSeconds)}${timerRunning && !activeNow ? " (Paused — Idle)" : ""}${idleNote}</p>
           </div>
           <div class="lecture-hero-actions">
-            <button type="button" class="btn ${timerRunning ? "btn-danger" : "btn-outline"} btn-sm" data-action="toggle-study-timer" data-class-id="${escapeHtml(selectedClass.id)}">
-              ${timerRunning ? "Stop Study Timer" : "Start Study Timer"}
-            </button>
-            <button type="button" class="btn ${prog.completed ? "btn-outline" : "btn-gold"} btn-sm" data-action="toggle-complete-class" data-class-id="${escapeHtml(selectedClass.id)}">
-              ${prog.completed ? "Completed (Undo)" : "Mark Lecture Complete"}
-            </button>
+            ${
+              activityLocked
+                ? `<span class="badge badge-warn">Class View Only • Pending Admin Approval</span>`
+                : `<button type="button" class="btn ${timerRunning ? "btn-danger" : "btn-outline"} btn-sm" data-action="toggle-study-timer" data-class-id="${escapeHtml(selectedClass.id)}">
+                    ${timerRunning ? "Stop Study Timer" : "Start Study Timer"}
+                  </button>
+                  <button type="button" class="btn ${prog.completed ? "btn-outline" : "btn-gold"} btn-sm" data-action="toggle-complete-class" data-class-id="${escapeHtml(selectedClass.id)}">
+                    ${prog.completed ? "Completed (Undo)" : "Mark Lecture Complete"}
+                  </button>`
+            }
           </div>
         </div>
 
         ${
-          !isAdminUser()
+          !isAdminUser() && !activityLocked
             ? `<div style="margin-top: 12px; background: #F8FAFC; border: 1px solid #CBD5E1; border-radius: 10px; padding: 10px 12px;">
                 <div style="display: flex; justify-content: space-between; align-items: center; gap: 8px; flex-wrap: wrap; margin-bottom: 6px;">
                   <strong style="font-size: 12.5px; color: var(--navy);">Genuine Learning Verification</strong>
@@ -2788,7 +2950,7 @@ function renderCourses() {
                 </div>`
           }
           ${
-            !isAdminUser()
+            !isAdminUser() && !activityLocked
               ? `<textarea id="lectureNotesBox" class="textarea" rows="3" placeholder="Record your study notes for Lecture ${escapeHtml(selectedClass.lectureCode)}...">${escapeHtml(prog.localNotes || "")}</textarea>
           <div style="display: flex; gap: 10px; align-items: center; margin-top: 10px; flex-wrap: wrap;">
             <button type="button" class="btn btn-primary btn-sm" data-action="save-notes" data-class-id="${escapeHtml(selectedClass.id)}">Save Notes</button>
@@ -2925,28 +3087,34 @@ function renderCourses() {
             <h3 style="margin: 0; font-size: 14px; color: var(--navy);">Lesson Mastery Check (2 Questions)</h3>
             ${prog.quizScore !== null ? `<span class="badge ${prog.quizPassed ? "badge-ok" : "badge-warn"}">Score: ${prog.quizScore}%</span>` : ""}
           </div>
-          <form id="lessonQuizForm" data-class-id="${escapeHtml(selectedClass.id)}">
-            ${quiz
-              .map(
-                (qItem, idx) => `
-              <div style="margin-bottom: 12px;">
-                <div style="font-weight: 700; font-size: 13px; color: var(--navy); margin-bottom: 6px;">Q${idx + 1}. ${escapeHtml(qItem.q)}</div>
-                ${qItem.options
-                  .map(
-                    (opt, oIdx) => `
-                  <label style="display: flex; align-items: center; gap: 8px; font-size: 13px; margin-bottom: 4px; cursor: pointer;">
-                    <input type="radio" name="lq_${idx}" value="${oIdx}" required />
-                    <span>${escapeHtml(opt)}</span>
-                  </label>
-                `
-                  )
-                  .join("")}
-              </div>
-            `
-              )
-              .join("")}
-            <button type="submit" class="btn btn-primary btn-sm">Submit Mastery Check</button>
-          </form>
+          ${
+            activityLocked
+              ? `<div style="padding: 10px 12px; border-radius: 10px; background: #FFFBEB; border: 1px solid #F59E0B; color: #92400E; font-size: 12.5px; font-weight: 700;">
+                  Mastery Check &amp; Task Completion Locked — Pending ISCEB Admin Approval.
+                </div>`
+              : `<form id="lessonQuizForm" data-class-id="${escapeHtml(selectedClass.id)}">
+                  ${quiz
+                    .map(
+                      (qItem, idx) => `
+                    <div style="margin-bottom: 12px;">
+                      <div style="font-weight: 700; font-size: 13px; color: var(--navy); margin-bottom: 6px;">Q${idx + 1}. ${escapeHtml(qItem.q)}</div>
+                      ${qItem.options
+                        .map(
+                          (opt, oIdx) => `
+                        <label style="display: flex; align-items: center; gap: 8px; font-size: 13px; margin-bottom: 4px; cursor: pointer;">
+                          <input type="radio" name="lq_${idx}" value="${oIdx}" required />
+                          <span>${escapeHtml(opt)}</span>
+                        </label>
+                      `
+                        )
+                        .join("")}
+                    </div>
+                  `
+                    )
+                    .join("")}
+                  <button type="submit" class="btn btn-primary btn-sm">Submit Mastery Check</button>
+                </form>`
+          }
         </div>
       </div>
     `;
@@ -2991,6 +3159,7 @@ function renderCourses() {
     .join("");
 
   return `
+    ${renderPendingApprovalBanner("the course modules")}
     <div class="search-row">
       <input type="search" id="courseSearchInput" class="input" style="max-width: 360px;" placeholder="Search modules, lectures (01–48), keywords..." value="${escapeHtml(state.searchQuery)}" />
       <button type="button" class="btn ${state.partFilter === "ALL" ? "btn-primary" : "btn-outline"} btn-sm" data-part="ALL">All 12 Modules (48)</button>
@@ -3403,8 +3572,9 @@ function openAdminAssignmentBuilderModal(asgId = "") {
 
 function renderExams() {
   const uid = getActiveUser().id;
-  const attempts = state.examAttemptsByUser[uid] || [];
-  const subs = state.assignmentSubmissionsByUser[uid] || {};
+  const activityLocked = !canActiveUserRecordActivity();
+  const attempts = activityLocked ? [] : (state.examAttemptsByUser[uid] || []);
+  const subs = activityLocked ? {} : (state.assignmentSubmissionsByUser[uid] || {});
   const adminLogged = isAdminUser();
 
   const adminBar = adminLogged
@@ -3453,12 +3623,12 @@ function renderExams() {
             ${
               best
                 ? `<span class="badge ${best.passed ? "badge-ok" : "badge-warn"}">Best: ${best.scoredMarks}/${exam.totalMarks} (${best.percentage}%)</span>`
-                : `<span class="badge badge-warn">Not Attempted</span>`
+                : `<span class="badge badge-warn">${activityLocked ? "Locked (Approval Req.)" : "Not Attempted"}</span>`
             }
           </div>
           <div style="margin-top: 12px; display: flex; gap: 8px; flex-wrap: wrap;">
-            <button type="button" class="btn btn-primary btn-sm" data-action="start-exam" data-exam-id="${escapeHtml(exam.id)}" ${expired && !adminLogged ? "disabled" : ""}>
-              ${expired ? "Exam Closed (Time Up)" : best ? "Retake Timed Exam" : "Start Timed Exam"}
+            <button type="button" class="btn btn-primary btn-sm" data-action="start-exam" data-exam-id="${escapeHtml(exam.id)}" ${(activityLocked || (expired && !adminLogged)) ? "disabled" : ""}>
+              ${activityLocked ? "Pending Admin Approval" : expired ? "Exam Closed (Time Up)" : best ? "Retake Timed Exam" : "Start Timed Exam"}
             </button>
             ${
               adminLogged
@@ -3498,12 +3668,12 @@ function renderExams() {
               }
             </div>
             <span class="badge ${sub?.grade !== undefined && sub?.grade !== null ? "badge-ok" : sub ? "badge-navy" : expired ? "badge-err" : "badge-warn"}">
-              ${sub?.grade !== undefined && sub?.grade !== null ? `Graded: ${sub.grade}/${asg.maxMarks}` : sub ? "Submitted" : expired ? "Closed" : "Pending"}
+              ${activityLocked ? "Locked" : sub?.grade !== undefined && sub?.grade !== null ? `Graded: ${sub.grade}/${asg.maxMarks}` : sub ? "Submitted" : expired ? "Closed" : "Pending"}
             </span>
           </div>
           <div style="margin-top: 10px; display: flex; gap: 8px; flex-wrap: wrap;">
-            <button type="button" class="btn btn-outline btn-sm" data-action="open-assignment" data-asg-id="${escapeHtml(asg.id)}">
-              ${expired ? (sub ? "View Submission (Closed)" : "View Prompt (Closed)") : sub ? "View / Update Submission" : "Submit Work"}
+            <button type="button" class="btn btn-outline btn-sm" data-action="open-assignment" data-asg-id="${escapeHtml(asg.id)}" ${activityLocked ? "disabled" : ""}>
+              ${activityLocked ? "Pending Admin Approval" : expired ? (sub ? "View Submission (Closed)" : "View Prompt (Closed)") : sub ? "View / Update Submission" : "Submit Work"}
             </button>
             ${
               adminLogged
@@ -3522,6 +3692,7 @@ function renderExams() {
 
   return `
     ${adminBar}
+    ${renderPendingApprovalBanner("exams & assignments")}
     <div class="two-col-grid">
       <div>
         <h2 style="margin: 0 0 12px; color: var(--navy); font-size: 17px;">Interactive Timed Examinations (${state.exams.length})</h2>
@@ -4015,6 +4186,7 @@ function renderLearning() {
   const rightSignerTitle = state.settings.authorizedSignerTitle || "Founder of ISCEB";
 
   return `
+    ${renderPendingApprovalBanner("learning & certificates")}
     <div class="two-col-grid no-print">
       <div class="card">
         <div class="flex-header-between" style="margin-bottom: 10px;">
@@ -4561,15 +4733,19 @@ function renderDiscussionBox() {
 
   const totalReplies = allThreads.reduce((acc, t) => acc + (t.replies?.length || 0), 0);
 
+  const activityAllowed = canActiveUserRecordActivity();
+  const isPendingStu = isPendingStudentApproval();
+
   const cardsHtml = filtered.length
     ? filtered
         .map((thread) => {
           const isSeed = thread.id.startsWith("thread-isceb-welcome");
-          const canModerate = !isSeed && (isAdminUser() || user.role === "TEACHER" || thread.authorUid === effectiveUid || thread.authorUid === user.id);
+          const canModerate = activityAllowed && !isSeed && (isAdminUser() || user.role === "TEACHER" || thread.authorUid === effectiveUid || thread.authorUid === user.id);
           const repliesHtml = (thread.replies || []).length
             ? thread.replies
                 .map((reply) => {
                   const canDeleteReply =
+                    activityAllowed &&
                     !reply.id.startsWith("reply-isceb-welcome") &&
                     (isAdminUser() || user.role === "TEACHER" || reply.authorUid === effectiveUid || reply.authorUid === user.id);
                   return `
@@ -4593,12 +4769,16 @@ function renderDiscussionBox() {
                   `;
                 })
                 .join("")
-            : `<div style="font-size: 12.5px; color: var(--muted); font-style: italic;">No answers yet — any student or instructor can answer below!</div>`;
+            : `<div style="font-size: 12.5px; color: var(--muted); font-style: italic;">No answers yet — any approved student or instructor can answer below!</div>`;
 
           const replyBoxHtml = isGuest
             ? `<div style="display: flex; justify-content: space-between; align-items: center; gap: 10px; padding: 10px 12px; background: #FEF3C7; border-radius: 10px; flex-wrap: wrap;">
                 <span style="font-size: 12.5px; color: var(--navy); font-weight: 600;">Register or sign in as a student to post an answer.</span>
                 <button type="button" class="btn btn-primary btn-sm" data-action="go-profile-for-discussion">Register / Sign In</button>
+              </div>`
+            : isPendingStu
+            ? `<div style="padding: 10px 12px; background: #FFFBEB; border: 1px solid #F59E0B; border-radius: 10px; font-size: 12px; color: #92400E; font-weight: 700;">
+                Pending ISCEB Admin Approval — Asking &amp; answering unlock once Admin approves your registration.
               </div>`
             : `<form class="discussion-reply-form" data-thread-id="${escapeHtml(thread.id)}" style="display: flex; gap: 8px; align-items: flex-end; flex-wrap: wrap;">
                 <textarea class="textarea discussion-reply-input" rows="2" placeholder="Write your answer or peer explanation..." style="flex: 1 1 260px; min-height: 46px;" required></textarea>
@@ -4646,20 +4826,23 @@ function renderDiscussionBox() {
         .join("")
     : `<div class="card" style="text-align: center; padding: 28px;">
         <h3 style="margin: 0 0 6px; color: var(--navy);">No Discussions Found</h3>
-        <p style="margin: 0; color: var(--muted); font-size: 13.5px;">Ask a question so fellow registered students and instructors can discuss it with you.</p>
+        <p style="margin: 0; color: var(--muted); font-size: 13.5px;">Ask a question so fellow approved students and instructors can discuss it with you.</p>
       </div>`;
 
   return `
+    ${renderPendingApprovalBanner("the Discussion Box")}
     <div class="card card-navy" style="margin-bottom: 16px;">
       <div style="display: flex; justify-content: space-between; align-items: center; gap: 12px; flex-wrap: wrap;">
         <div style="min-width: 0; flex: 1 1 240px;">
           <span class="badge badge-gold">OPEN COMMUNITY Q&amp;A • ${allThreads.length} TOPICS • ${totalReplies} REPLIES</span>
           <h2 style="margin: 6px 0 4px; color: #fff; font-size: 20px;">ISCEB Student Discussion Box</h2>
-          <p style="margin: 0; font-size: 12.5px; color: #CBD5E1;">Open to every registered student — ask questions anytime and answer classmates across Web &amp; Android.</p>
+          <p style="margin: 0; font-size: 12.5px; color: #CBD5E1;">Open to approved ISCEB students &amp; instructors — ask questions anytime and answer classmates across Web &amp; Android.</p>
         </div>
         ${
           isGuest
             ? `<button type="button" class="btn btn-gold" data-action="go-profile-for-discussion">Register to Ask / Answer</button>`
+            : isPendingStu
+            ? `<span class="badge badge-warn">Posting Locked Until Admin Approval</span>`
             : `<button type="button" class="btn btn-gold" id="openAskDiscussionBtn" data-action="open-ask-discussion">+ Ask a Question</button>`
         }
       </div>
@@ -4678,14 +4861,18 @@ function renderDiscussionBox() {
 
 function openAskDiscussionModal() {
   const user = getActiveUser();
-  if (isGuestUser() && !cloudUser && !isAdminUser()) {
+  if (isGuestUser(user) && !isAdminUser()) {
     openModal(
       "Student Sign-In Required",
       `<div style="display: grid; gap: 12px; font-size: 13.5px;">
-        <p style="margin: 0; color: var(--muted);">Register as a student on the Profile tab (or sign in with Google) to ask questions and reply to fellow students.</p>
+        <p style="margin: 0; color: var(--muted);">Register as a student on the Profile tab (or sign in with Google) and get Admin Panel approval to ask questions and reply.</p>
         <button type="button" class="btn btn-primary" data-modal-action="go-profile-from-discussion">Open Student Profile &amp; Registration</button>
       </div>`
     );
+    return;
+  }
+  if (!canActiveUserRecordActivity(user)) {
+    showToast(getActivityBlockedMessage("posting in Discussion Box"), true);
     return;
   }
 
@@ -5102,8 +5289,26 @@ function renderAdmin() {
 
   const user = getActiveUser();
   const coAdminSummary = summaries.find((s) => s.adminId !== user.id);
+  const allAccountsForAlert = getMergedRegisteredStudentsForAdmin();
+  const pendingApprovalAlertCount = allAccountsForAlert.filter(
+    (u) => (u.role || "STUDENT") === "STUDENT" && !isApprovedStudentUser(u) && String(u.accountStatus || "PENDING_VERIFICATION").toUpperCase() !== "SUSPENDED"
+  ).length;
 
   return `
+    ${
+      pendingApprovalAlertCount > 0
+        ? `<div class="card" style="margin-bottom: 16px; background: #FFFBEB; border: 1.5px solid #F59E0B;">
+            <div style="display: flex; justify-content: space-between; align-items: center; gap: 12px; flex-wrap: wrap;">
+              <div>
+                <span class="badge badge-warn">PENDING STUDENT APPROVALS (${pendingApprovalAlertCount})</span>
+                <h3 style="margin: 6px 0 4px; color: var(--navy); font-size: 16px;">${pendingApprovalAlertCount} registered student(s) awaiting ISCEB Admin approval</h3>
+                <p style="margin: 0; font-size: 12.5px; color: #78350F;">They cannot record coursework progress, complete tasks, or generate certificates until approved.</p>
+              </div>
+              <button type="button" class="btn btn-gold btn-sm" data-action="jump-to-pending-approvals">Review Pending Queue</button>
+            </div>
+          </div>`
+        : ""
+    }
     <div class="card" style="margin-bottom: 16px;">
       <div style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 10px; margin-bottom: 12px;">
         <div>
@@ -5246,11 +5451,114 @@ function getMergedRegisteredStudentsForAdmin() {
   return Array.from(byKey.values());
 }
 
+function renderAdminStudentCardItem(stu) {
+  const initials = String(stu.fullName || "S")
+    .split(" ")
+    .filter(Boolean)
+    .map((p) => p[0])
+    .slice(0, 2)
+    .join("")
+    .toUpperCase();
+  const uidKey = stu.uid || stu.id || "";
+  const isStu = (stu.role || "STUDENT") === "STUDENT";
+  const isApproved = isApprovedStudentUser(stu);
+  const isSuspended = String(stu.accountStatus || "").toUpperCase() === "SUSPENDED";
+  const cloudProg = stu.uid ? (cloudProgressByStudentUid.get(stu.uid) || []) : [];
+  const localProgMap = !stu.uid && stu.id ? (state.progressByUser[stu.id] || {}) : {};
+  const progRows = cloudProg.length
+    ? cloudProg
+    : Object.entries(localProgMap).map(([cid, p]) => ({
+        classId: cid,
+        status: p.completed ? "COMPLETED" : "IN_PROGRESS",
+        activeLearningSeconds: Number(p.activeSeconds || 0),
+        idleExcludedSeconds: Number(p.idleExcludedSeconds || 0),
+        quizPassed: Boolean(p.quizPassed)
+      }));
+  const totalClasses = state.classes.length || 48;
+  const completedCount = progRows.filter((p) => p.status === "COMPLETED").length;
+  const pct = totalClasses > 0 ? Math.round((completedCount / totalClasses) * 100) : 0;
+  const totalActiveSec = progRows.reduce((s, p) => s + Number(p.activeLearningSeconds || 0), 0);
+  const totalIdleSec = progRows.reduce((s, p) => s + Number(p.idleExcludedSeconds || 0), 0);
+  const quizzesPassed = progRows.filter((p) => p.quizPassed).length;
+  const stuExams = stu.uid
+    ? (cloudExamAttemptsByStudentUid.get(stu.uid) || [])
+    : (stu.id ? (state.examAttemptsByUser[stu.id] || []) : []);
+  const passedExamsCount = new Set(stuExams.filter((a) => a.isPassed || a.passed).map((a) => a.examId)).size;
+  const avgExamPct = stuExams.length
+    ? Math.round(stuExams.reduce((s, a) => s + Number(a.percentage || 0), 0) / stuExams.length)
+    : 0;
+
+  return `
+    <div class="registered-student-card" style="${isStu && !isApproved ? "border: 1.5px solid #F59E0B; background: #FFFDF7;" : ""}">
+      <div class="flex-header-between" style="align-items: flex-start;">
+        <div style="display: flex; align-items: center; gap: 10px; min-width: 0; flex: 1 1 220px;">
+          ${
+            stu.photoUrl
+              ? `<img src="${escapeHtml(stu.photoUrl)}" alt="${escapeHtml(stu.fullName)}" class="portrait-avatar" style="width: 46px; height: 46px; border: 2px solid var(--gold); flex-shrink: 0; object-fit: cover; object-position: center 20%;" />`
+              : `<div style="width: 46px; height: 46px; border-radius: 50%; background: var(--navy); color: var(--gold); display: grid; place-items: center; font-weight: 800; font-size: 14px; flex-shrink: 0;">${escapeHtml(initials || "S")}</div>`
+          }
+          <div style="min-width: 0; flex: 1;">
+            <div style="font-weight: 800; color: var(--navy); font-size: 14.5px; word-break: normal; overflow-wrap: break-word;">${escapeHtml(stu.fullName)}</div>
+            <div style="font-size: 12px; color: var(--gold-dark); font-weight: 700;">${escapeHtml(stu.studentId || "ID Pending")} • ${escapeHtml(stu.organization || "ISCEB Applicant")}</div>
+          </div>
+        </div>
+        <div style="display: flex; gap: 6px; flex-wrap: wrap;">
+          <span class="badge ${stu.source === "CLOUD" ? "badge-ok" : "badge-warn"}">${stu.source === "CLOUD" ? "Cloud Synced" : "Local Device"}</span>
+          <span class="badge ${isApproved ? "badge-gold" : isSuspended ? "badge-err" : "badge-warn"}">${
+            isStu
+              ? (isApproved ? "APPROVED STUDENT" : isSuspended ? "SUSPENDED" : "PENDING APPROVAL")
+              : `${escapeHtml(stu.role || "STAFF")} • ${escapeHtml(stu.accountStatus || "ACTIVE")}`
+          }</span>
+        </div>
+      </div>
+      <div style="font-size: 12px; color: #334155; overflow-wrap: anywhere;">
+        <strong>Email:</strong> ${escapeHtml(stu.email || "—")}${stu.mobileNumber ? ` &nbsp;•&nbsp; <strong>Mobile:</strong> ${escapeHtml(stu.mobileNumber)}` : ""}
+      </div>
+      <div style="font-size: 11.5px; color: var(--muted);">
+        <strong>Program:</strong> ${escapeHtml(stu.enrolledProgram || GUEST_USER.enrolledProgram)}
+      </div>
+      ${
+        isStu
+          ? `<div style="display: flex; gap: 8px; flex-wrap: wrap; margin-top: 6px;">
+              ${
+                !isApproved
+                  ? `<button type="button" class="btn btn-gold btn-sm" data-action="admin-approve-student" data-uid="${escapeHtml(stu.uid || "")}" data-id="${escapeHtml(stu.id || "")}" data-email="${escapeHtml(stu.email || "")}" data-name="${escapeHtml(stu.fullName || "")}">Approve Student</button>`
+                  : ""
+              }
+              ${
+                !isSuspended
+                  ? `<button type="button" class="btn btn-outline btn-sm" style="color: var(--err); border-color: rgba(185,28,28,0.35);" data-action="admin-reject-student" data-uid="${escapeHtml(stu.uid || "")}" data-id="${escapeHtml(stu.id || "")}" data-email="${escapeHtml(stu.email || "")}" data-name="${escapeHtml(stu.fullName || "")}">${isApproved ? "Suspend Access" : "Reject"}</button>`
+                  : ""
+              }
+            </div>`
+          : ""
+      }
+      ${
+        isStu && isApproved
+          ? `<div style="margin-top: 8px; padding: 9px 10px; border-radius: 10px; background: #F8FAFC; border: 1px solid #E2E8F0; display: grid; gap: 6px;">
+              <div style="display: flex; justify-content: space-between; align-items: center; gap: 8px; flex-wrap: wrap;">
+                <span style="font-size: 12px; font-weight: 700; color: var(--navy);">Completed: ${completedCount}/${totalClasses} (${pct}%) • Quizzes: ${quizzesPassed}</span>
+                <button type="button" class="btn btn-outline btn-sm" data-action="admin-view-student-progress" data-uid="${escapeHtml(uidKey)}" data-name="${escapeHtml(stu.fullName)}">Learning Report</button>
+              </div>
+              <div style="font-size: 11.5px; color: #334155;">
+                <strong>Active Study:</strong> ${formatSeconds(totalActiveSec)}${totalIdleSec > 0 ? ` &nbsp;•&nbsp; <span style="color:#B45309;">Idle Ignored: ${formatSeconds(totalIdleSec)}</span>` : ""}
+              </div>
+              <div style="font-size: 11.5px; color: #334155;">
+                <strong>Exams:</strong> ${passedExamsCount} Passed${stuExams.length ? ` (${stuExams.length} attempt${stuExams.length > 1 ? "s" : ""}, Avg ${avgExamPct}%)` : " • No attempts yet"}
+              </div>
+            </div>`
+          : ""
+      }
+    </div>
+  `;
+}
+
 function renderAdminRegisteredStudentsCard() {
   const allAccounts = getMergedRegisteredStudentsForAdmin();
   const studentAccounts = allAccounts.filter((u) => (u.role || "STUDENT") === "STUDENT");
+  const pendingCount = studentAccounts.filter((u) => !isApprovedStudentUser(u) && String(u.accountStatus || "PENDING_VERIFICATION").toUpperCase() !== "SUSPENDED").length;
+  const approvedCount = studentAccounts.filter((u) => isApprovedStudentUser(u)).length;
   const cloudCount = studentAccounts.filter((u) => u.source === "CLOUD").length;
-  const localCount = studentAccounts.filter((u) => u.source === "LOCAL").length;
   const q = String(adminStudentSearch || "").trim().toLowerCase();
   const filtered = q
     ? allAccounts.filter((u) =>
@@ -5259,15 +5567,18 @@ function renderAdminRegisteredStudentsCard() {
           .includes(q)
       )
     : allAccounts;
+  const pendingAccounts = filtered.filter((u) => (u.role || "STUDENT") === "STUDENT" && !isApprovedStudentUser(u));
+  const approvedStudentAccounts = filtered.filter((u) => (u.role || "STUDENT") === "STUDENT" && isApprovedStudentUser(u));
+  const staffAccounts = filtered.filter((u) => (u.role || "STUDENT") !== "STUDENT");
 
   return `
     <div class="card" id="adminRegisteredStudentsCard" style="margin-top: 16px;">
       <div class="flex-header-between" style="margin-bottom: 12px;">
         <div>
-          <span class="badge badge-navy">Student Enrollment Roster</span>
-          <h3 style="margin: 6px 0 2px; color: var(--navy);">Registered Students &amp; Cloud Directory</h3>
+          <span class="badge badge-navy">ISCEB Student Governance</span>
+          <h3 style="margin: 6px 0 2px; color: var(--navy);">Student Approvals &amp; Official ISCEB Student List</h3>
           <div style="font-size: 12px; color: var(--muted);">
-            Students who sign in with Google Cloud Sync appear automatically across both Android &amp; Web Admin rosters.
+            Newly registered students enter Pending Approval first. Approve a student to add them to the official ISCEB Student List and unlock coursework progress, exams, and certificates.
           </div>
         </div>
         <div style="display: flex; gap: 8px; flex-wrap: wrap;">
@@ -5278,19 +5589,19 @@ function renderAdminRegisteredStudentsCard() {
 
       <div class="stats-grid" style="margin-bottom: 12px;">
         <div class="stat-card">
-          <div class="stat-label">Registered Students</div>
-          <div class="stat-value">${studentAccounts.length}</div>
-          <div class="stat-sub">Total Enrolled</div>
+          <div class="stat-label">Approved ISCEB Students</div>
+          <div class="stat-value">${approvedCount}</div>
+          <div class="stat-sub">Official Active List</div>
+        </div>
+        <div class="stat-card">
+          <div class="stat-label">Pending Approvals</div>
+          <div class="stat-value" style="color: ${pendingCount > 0 ? "#B45309" : "var(--navy)"};">${pendingCount}</div>
+          <div class="stat-sub">Awaiting Admin Action</div>
         </div>
         <div class="stat-card">
           <div class="stat-label">Cloud Synced</div>
           <div class="stat-value">${cloudCount}</div>
           <div class="stat-sub">All Devices (Firestore)</div>
-        </div>
-        <div class="stat-card">
-          <div class="stat-label">Local Browser Only</div>
-          <div class="stat-value">${localCount}</div>
-          <div class="stat-sub">Pending Google Sync</div>
         </div>
         <div class="stat-card">
           <div class="stat-label">All Directory Users</div>
@@ -5309,92 +5620,31 @@ function renderAdminRegisteredStudentsCard() {
         <input type="search" id="adminStudentSearchInput" class="input" placeholder="Search registered students by name, Student ID, email, or phone..." value="${escapeHtml(adminStudentSearch)}" />
       </div>
 
+      <div id="adminPendingApprovalsSection" style="margin-bottom: 16px;">
+        <h4 style="margin: 0 0 8px; color: var(--navy); font-size: 14px;">Pending Student Approvals (${pendingAccounts.length})</h4>
+        ${
+          pendingAccounts.length === 0
+            ? `<div style="padding: 12px; border: 1px dashed var(--border); border-radius: 10px; color: var(--muted); font-size: 12.5px;">No pending or suspended student registrations.</div>`
+            : `<div class="registered-student-grid">${pendingAccounts.map(renderAdminStudentCardItem).join("")}</div>`
+        }
+      </div>
+
+      <div style="margin-bottom: 16px;">
+        <h4 style="margin: 0 0 8px; color: var(--navy); font-size: 14px;">Approved ISCEB Students List (${approvedStudentAccounts.length})</h4>
+        ${
+          approvedStudentAccounts.length === 0
+            ? `<div style="padding: 12px; border: 1px dashed var(--border); border-radius: 10px; color: var(--muted); font-size: 12.5px;">No approved students yet. Approve a pending student above to add them to the official ISCEB Student List.</div>`
+            : `<div class="registered-student-grid">${approvedStudentAccounts.map(renderAdminStudentCardItem).join("")}</div>`
+        }
+      </div>
+
       ${
-        filtered.length === 0
-          ? `<div style="padding: 16px; border: 1px dashed var(--border); border-radius: 12px; color: var(--muted); font-size: 13px; text-align: center;">
-              ${allAccounts.length === 0 ? "No student registrations synced yet. Once a student signs in with Google Cloud Auto-Sync, their full profile appears here automatically." : "No students match your search filter."}
+        staffAccounts.length > 0
+          ? `<div>
+              <h4 style="margin: 0 0 8px; color: var(--navy); font-size: 14px;">Faculty &amp; Other Accounts (${staffAccounts.length})</h4>
+              <div class="registered-student-grid">${staffAccounts.map(renderAdminStudentCardItem).join("")}</div>
             </div>`
-          : `<div class="registered-student-grid">
-              ${filtered
-                .map((stu) => {
-                  const initials = String(stu.fullName || "S")
-                    .split(" ")
-                    .filter(Boolean)
-                    .map((p) => p[0])
-                    .slice(0, 2)
-                    .join("")
-                    .toUpperCase();
-                  const uidKey = stu.uid || stu.id || "";
-                  const cloudProg = stu.uid ? (cloudProgressByStudentUid.get(stu.uid) || []) : [];
-                  const localProgMap = !stu.uid && stu.id ? (state.progressByUser[stu.id] || {}) : {};
-                  const progRows = cloudProg.length
-                    ? cloudProg
-                    : Object.entries(localProgMap).map(([cid, p]) => ({
-                        classId: cid,
-                        status: p.completed ? "COMPLETED" : "IN_PROGRESS",
-                        activeLearningSeconds: Number(p.activeSeconds || 0),
-                        idleExcludedSeconds: Number(p.idleExcludedSeconds || 0),
-                        quizPassed: Boolean(p.quizPassed)
-                      }));
-                  const totalClasses = state.classes.length || 48;
-                  const completedCount = progRows.filter((p) => p.status === "COMPLETED").length;
-                  const pct = totalClasses > 0 ? Math.round((completedCount / totalClasses) * 100) : 0;
-                  const totalActiveSec = progRows.reduce((s, p) => s + Number(p.activeLearningSeconds || 0), 0);
-                  const totalIdleSec = progRows.reduce((s, p) => s + Number(p.idleExcludedSeconds || 0), 0);
-                  const quizzesPassed = progRows.filter((p) => p.quizPassed).length;
-                  const stuExams = stu.uid
-                    ? (cloudExamAttemptsByStudentUid.get(stu.uid) || [])
-                    : (stu.id ? (state.examAttemptsByUser[stu.id] || []) : []);
-                  const passedExamsCount = new Set(stuExams.filter((a) => a.isPassed || a.passed).map((a) => a.examId)).size;
-                  const avgExamPct = stuExams.length
-                    ? Math.round(stuExams.reduce((s, a) => s + Number(a.percentage || 0), 0) / stuExams.length)
-                    : 0;
-                  return `
-                    <div class="registered-student-card">
-                      <div class="flex-header-between" style="align-items: flex-start;">
-                        <div style="display: flex; align-items: center; gap: 10px; min-width: 0; flex: 1 1 220px;">
-                          ${
-                            stu.photoUrl
-                              ? `<img src="${escapeHtml(stu.photoUrl)}" alt="${escapeHtml(stu.fullName)}" class="portrait-avatar" style="width: 46px; height: 46px; border: 2px solid var(--gold); flex-shrink: 0; object-fit: cover; object-position: center 20%;" />`
-                              : `<div style="width: 46px; height: 46px; border-radius: 50%; background: var(--navy); color: var(--gold); display: grid; place-items: center; font-weight: 800; font-size: 14px; flex-shrink: 0;">${escapeHtml(initials || "S")}</div>`
-                          }
-                          <div style="min-width: 0; flex: 1;">
-                            <div style="font-weight: 800; color: var(--navy); font-size: 14.5px; word-break: normal; overflow-wrap: break-word;">${escapeHtml(stu.fullName)}</div>
-                            <div style="font-size: 12px; color: var(--gold-dark); font-weight: 700;">${escapeHtml(stu.studentId || "ID Pending")} • ${escapeHtml(stu.organization || "ISCEB Enrolled")}</div>
-                          </div>
-                        </div>
-                        <div style="display: flex; gap: 6px; flex-wrap: wrap;">
-                          <span class="badge ${stu.source === "CLOUD" ? "badge-ok" : "badge-warn"}">${stu.source === "CLOUD" ? "Cloud Synced" : "Local Device"}</span>
-                          <span class="badge ${stu.isVerified ? "badge-gold" : "badge-navy"}">${escapeHtml(stu.role || "STUDENT")} • ${stu.isVerified ? "Verified" : escapeHtml(stu.accountStatus || "ACTIVE")}</span>
-                        </div>
-                      </div>
-                      <div style="font-size: 12px; color: #334155; overflow-wrap: anywhere;">
-                        <strong>Email:</strong> ${escapeHtml(stu.email || "—")}${stu.mobileNumber ? ` &nbsp;•&nbsp; <strong>Mobile:</strong> ${escapeHtml(stu.mobileNumber)}` : ""}
-                      </div>
-                      <div style="font-size: 11.5px; color: var(--muted);">
-                        <strong>Program:</strong> ${escapeHtml(stu.enrolledProgram || GUEST_USER.enrolledProgram)}
-                      </div>
-                      ${
-                        (stu.role || "STUDENT") === "STUDENT"
-                          ? `<div style="margin-top: 8px; padding: 9px 10px; border-radius: 10px; background: #F8FAFC; border: 1px solid #E2E8F0; display: grid; gap: 6px;">
-                              <div style="display: flex; justify-content: space-between; align-items: center; gap: 8px; flex-wrap: wrap;">
-                                <span style="font-size: 12px; font-weight: 700; color: var(--navy);">Completed: ${completedCount}/${totalClasses} (${pct}%) • Quizzes: ${quizzesPassed}</span>
-                                <button type="button" class="btn btn-outline btn-sm" data-action="admin-view-student-progress" data-uid="${escapeHtml(uidKey)}" data-name="${escapeHtml(stu.fullName)}">Learning Report</button>
-                              </div>
-                              <div style="font-size: 11.5px; color: #334155;">
-                                <strong>Active Study:</strong> ${formatSeconds(totalActiveSec)}${totalIdleSec > 0 ? ` &nbsp;•&nbsp; <span style="color:#B45309;">Idle Ignored: ${formatSeconds(totalIdleSec)}</span>` : ""}
-                              </div>
-                              <div style="font-size: 11.5px; color: #334155;">
-                                <strong>Exams:</strong> ${passedExamsCount} Passed${stuExams.length ? ` (${stuExams.length} attempt${stuExams.length > 1 ? "s" : ""}, Avg ${avgExamPct}%)` : " • No attempts yet"}
-                              </div>
-                            </div>`
-                          : ""
-                      }
-                    </div>
-                  `;
-                })
-                .join("")}
-            </div>`
+          : ""
       }
     </div>
   `;
@@ -5430,7 +5680,7 @@ function renderProfile() {
           <div class="flex-header-between">
             <div>
               <div style="font-weight: 800; color: var(--navy); font-size: 14px;">Direct Student Registration</div>
-              <div style="font-size: 11.5px; color: var(--muted);">Instant enrollment across all 12 SCM modules &amp; 48 lectures</div>
+              <div style="font-size: 11.5px; color: var(--muted);">Requires ISCEB Admin Panel approval to unlock coursework progress &amp; certificates</div>
             </div>
             <div style="display: flex; align-items: center; gap: 8px;">
               <div id="profilePhotoPreviewWrap" style="width: 44px; height: 44px; border-radius: 50%; overflow: hidden; border: 2px solid var(--gold); background: var(--surface-muted); display: grid; place-items: center; font-weight: 800; color: var(--navy); flex-shrink: 0;">
@@ -5451,7 +5701,7 @@ function renderProfile() {
               <input type="text" id="regStudentProgram" class="input" value="${escapeHtml(GUEST_USER.enrolledProgram)}" required />
             </label>
             <button type="submit" class="btn btn-primary" style="width: 100%; min-height: 48px;">
-              Create / Sign In Student Account
+              Submit Registration for Admin Approval
             </button>
           </form>
         </div>
@@ -5475,7 +5725,15 @@ function renderProfile() {
                   <input type="file" id="signedInStudentPhotoInput" accept="image/*" style="display: none;" />`
             }
             <div class="profile-hero-meta">
-              <span class="badge badge-gold">${isAdminUser() ? "VERIFIED ADMINISTRATOR" : "VERIFIED STUDENT • ACTIVE"}</span>
+              <span class="badge ${isAdminUser() || isApprovedStudentUser(user) ? "badge-gold" : "badge-warn"}">${
+                isAdminUser()
+                  ? "VERIFIED ADMINISTRATOR"
+                  : isApprovedStudentUser(user)
+                  ? "APPROVED ISCEB STUDENT • ACTIVE"
+                  : String(user.accountStatus || "").toUpperCase() === "SUSPENDED"
+                  ? "ACCOUNT INACTIVE / NOT APPROVED"
+                  : "PENDING ISCEB ADMIN APPROVAL"
+              }</span>
               <h2 class="profile-hero-name">${escapeHtml(user.fullName)}</h2>
               <div class="profile-hero-line" style="color: #E2E8F0;">${escapeHtml(user.studentId || user.designation || "PGD Candidate")} • ${escapeHtml(user.organization || "ISCEB")}</div>
               <div class="profile-hero-line" style="font-size: 12px; color: #B0C2D6; margin-top: 2px;">${escapeHtml(user.email || "")}${user.mobileNumber ? ` • ${escapeHtml(user.mobileNumber)}` : ""}</div>
@@ -5492,6 +5750,13 @@ function renderProfile() {
         <div style="margin-top: 12px; padding-top: 10px; border-top: 1px solid rgba(255,255,255,0.16); font-size: 12px; color: #F4E2A3;">
           Program: ${escapeHtml(user.enrolledProgram || GUEST_USER.enrolledProgram)}
         </div>
+        ${
+          isPendingStudentApproval(user)
+            ? `<div style="margin-top: 10px; padding: 10px 12px; border-radius: 10px; background: rgba(245,158,11,0.18); border: 1px solid rgba(245,158,11,0.55); font-size: 12px; color: #FEF3C7; line-height: 1.45;">
+                <strong>Admin Approval Required:</strong> You are registered, but not yet listed as an approved ISCEB student. Class videos/PDFs are viewable, while progress, tasks, exams, Q&amp;A posting, and certificate generation stay locked until an ISCEB Admin approves you.
+              </div>`
+            : ""
+        }
         ${
           !isAdminUser() && !cloudUser
             ? `<div style="margin-top: 8px; padding: 8px 10px; border-radius: 8px; background: rgba(255,255,255,0.08); font-size: 11.5px; color: #CBD5E1;">
@@ -5536,7 +5801,7 @@ function renderProfile() {
               <div style="font-size: 12px; color: var(--muted);">Student Learning, Diploma Credentialing &amp; Live Auto-Sync Portal</div>
             </div>
           </div>
-          <span class="badge ${isAdminUser() ? "badge-navy" : isGuestUser() ? "badge-warn" : "badge-ok"}">${isAdminUser() ? "Admin Mode" : isGuestUser() ? "Guest Preview" : "Student Signed In"}</span>
+          <span class="badge ${isAdminUser() ? "badge-navy" : isGuestUser(user) ? "badge-warn" : isPendingStudentApproval(user) ? "badge-warn" : "badge-ok"}">${isAdminUser() ? "Admin Mode" : isGuestUser(user) ? "Guest Preview" : isPendingStudentApproval(user) ? "Pending Approval" : "Approved Student"}</span>
         </div>
       </div>
 
@@ -5795,6 +6060,10 @@ function openAdminStudentProgressModal(uidKey, studentName) {
 }
 
 function openExamModal(examId) {
+  if (!canActiveUserRecordActivity()) {
+    showToast(getActivityBlockedMessage("timed exams"), true);
+    return;
+  }
   const exam = state.exams.find((e) => e.id === examId);
   if (!exam) return;
   if (isExamExpired(exam) && !isAdminUser()) {
@@ -5860,6 +6129,11 @@ function openExamModal(examId) {
 
 function submitActiveExam(isAutoTimeout = false) {
   if (!examModalSession) return;
+  if (!canActiveUserRecordActivity()) {
+    closeModal();
+    showToast(getActivityBlockedMessage("submitting timed exams"), true);
+    return;
+  }
   const { exam, startTimeMs } = examModalSession;
   const form = document.getElementById("activeExamForm");
   let scored = 0;
@@ -6229,6 +6503,10 @@ function setupListeners() {
     } else if (action === "sync-local-media-to-cloud") {
       syncPendingLocalClassMediaToCloud(actBtn.dataset.classId);
     } else if (action === "toggle-complete-class") {
+      if (!canActiveUserRecordActivity()) {
+        showToast(getActivityBlockedMessage("recording class completion"), true);
+        return;
+      }
       const cid = actBtn.dataset.classId;
       const cls = state.classes.find((c) => c.id === cid);
       const cur = getClassProgress(cid);
@@ -6251,6 +6529,10 @@ function setupListeners() {
       showToast(nextCompleted ? "Lecture verified & marked complete!" : "Completion status cleared.");
       render();
     } else if (action === "toggle-study-timer") {
+      if (!canActiveUserRecordActivity()) {
+        showToast(getActivityBlockedMessage("study progress tracking"), true);
+        return;
+      }
       const cid = actBtn.dataset.classId;
       if (activeTimerInterval && activeTimerInterval._classId === cid) {
         clearInterval(activeTimerInterval);
@@ -6303,6 +6585,10 @@ function setupListeners() {
         render();
       }
     } else if (action === "save-notes") {
+      if (!canActiveUserRecordActivity()) {
+        showToast(getActivityBlockedMessage("saving study notes"), true);
+        return;
+      }
       const cid = actBtn.dataset.classId;
       const notes = document.getElementById("lectureNotesBox")?.value || "";
       updateClassProgress(cid, { localNotes: notes });
@@ -6346,6 +6632,10 @@ function setupListeners() {
         });
       }
     } else if (action === "open-assignment") {
+      if (!canActiveUserRecordActivity()) {
+        showToast(getActivityBlockedMessage("assignments"), true);
+        return;
+      }
       const asg = state.assignments.find((a) => a.id === actBtn.dataset.asgId);
       if (!asg) return;
       const uid = getActiveUser().id;
@@ -6530,6 +6820,16 @@ function setupListeners() {
       signInWithGoogleCloud();
     } else if (action === "refresh-cloud-users") {
       fetchCloudRegisteredUsers(true);
+    } else if (action === "jump-to-pending-approvals") {
+      document.getElementById("adminPendingApprovalsSection")?.scrollIntoView({ behavior: "smooth", block: "start" });
+    } else if (action === "admin-approve-student" || action === "admin-reject-student") {
+      adminSetStudentApproval({
+        uid: actBtn.dataset.uid || "",
+        localId: actBtn.dataset.id || "",
+        email: actBtn.dataset.email || "",
+        name: actBtn.dataset.name || "Student",
+        approved: action === "admin-approve-student"
+      });
     } else if (action === "admin-view-student-progress") {
       openAdminStudentProgressModal(actBtn.dataset.uid || "", actBtn.dataset.name || "Student");
     } else if (action === "profile-sync-now") {
@@ -6923,6 +7223,10 @@ function setupListeners() {
         handleAdminMediaFilesSelected(cid, "", [file]);
         return;
       }
+      if (!canActiveUserRecordActivity()) {
+        showToast(getActivityBlockedMessage("attaching personal study files"), true);
+        return;
+      }
       const attId = `att-${Date.now()}`;
       localAttachmentUrls.set(attId, URL.createObjectURL(file));
       saveMediaBlobToIdb(attId, file, { fileName: file.name, mimeType: file.type }).then(() => {
@@ -7028,6 +7332,10 @@ function setupListeners() {
   document.getElementById("mainContent").addEventListener("submit", (e) => {
     if (e.target.id === "lessonQuizForm") {
       e.preventDefault();
+      if (!canActiveUserRecordActivity()) {
+        showToast(getActivityBlockedMessage("mastery quizzes"), true);
+        return;
+      }
       const cid = e.target.dataset.classId;
       const cls = state.classes.find((c) => c.id === cid);
       const quiz = generateClassQuiz(cls);
@@ -7201,8 +7509,12 @@ function setupListeners() {
     } else if (e.target.classList?.contains("discussion-reply-form")) {
       e.preventDefault();
       const user = getActiveUser();
-      if (isGuestUser() && !cloudUser && !isAdminUser()) {
+      if (isGuestUser(user) && !isAdminUser()) {
         showToast("Register or sign in on Profile first to answer.", true);
+        return;
+      }
+      if (!canActiveUserRecordActivity(user)) {
+        showToast(getActivityBlockedMessage("answering in Discussion Box"), true);
         return;
       }
       const tid = e.target.dataset.threadId;
@@ -7531,6 +7843,11 @@ function setupListeners() {
       closeModal();
       syncAssessmentsToCloudIfConnected(`Saved assignment '${savedAsg.title}'`);
     } else if (e.target.id === "submitAssignmentForm") {
+      if (!canActiveUserRecordActivity()) {
+        closeModal();
+        showToast(getActivityBlockedMessage("submitting assignments"), true);
+        return;
+      }
       const asgId = e.target.dataset.asgId;
       const targetAsg = state.assignments.find((a) => a.id === asgId);
       if (isAssignmentExpired(targetAsg)) {
@@ -7833,8 +8150,12 @@ function setupListeners() {
       }
     } else if (e.target.id === "discussionQuestionForm") {
       const user = getActiveUser();
-      if (isGuestUser() && !cloudUser && !isAdminUser()) {
+      if (isGuestUser(user) && !isAdminUser()) {
         showToast("Register or sign in on Profile first to ask a question.", true);
+        return;
+      }
+      if (!canActiveUserRecordActivity(user)) {
+        showToast(getActivityBlockedMessage("asking questions"), true);
         return;
       }
       const title = (document.getElementById("discussionTitleInput")?.value || "").trim();
@@ -8326,6 +8647,70 @@ async function promotePersonalAttachmentToCloud(cid, attId) {
     });
     render();
   }
+}
+
+async function adminSetStudentApproval({ uid = "", localId = "", email = "", name = "Student", approved = true }) {
+  if (!isAdminUser()) {
+    showToast("Admin sign-in required to approve or reject students.", true);
+    return;
+  }
+  const nextStatus = approved ? "ACTIVE" : "SUSPENDED";
+  const normEmail = String(email || "").trim().toLowerCase();
+
+  if (Array.isArray(state.customStudents)) {
+    state.customStudents = state.customStudents.map((s) => {
+      const sameId = Boolean(localId && s.id === localId);
+      const sameEmail = Boolean(normEmail && String(s.email || "").trim().toLowerCase() === normEmail);
+      const sameUid = Boolean(uid && (s.uid === uid || s.id === uid));
+      if (sameId || sameEmail || sameUid) {
+        return { ...s, accountStatus: nextStatus, isVerified: Boolean(approved) };
+      }
+      return s;
+    });
+  }
+
+  if (Array.isArray(cloudRegisteredUsers)) {
+    cloudRegisteredUsers = cloudRegisteredUsers.map((r) => {
+      const sameUid = Boolean(uid && r.uid === uid);
+      const sameEmail = Boolean(normEmail && String(r.email || "").trim().toLowerCase() === normEmail);
+      if (sameUid || sameEmail) {
+        return { ...r, accountStatus: nextStatus, isVerified: Boolean(approved) };
+      }
+      return r;
+    });
+  }
+
+  saveState();
+  syncAccountSwitcherOptions();
+  updateChromeBadges();
+  render();
+
+  const fb = await initFirebaseSdk();
+  if (fb && cloudUser && isAuthorizedCloudAdminEmail(cloudUser.email) && uid) {
+    try {
+      const { doc, updateDoc, serverTimestamp } = fb.fsMod;
+      await updateDoc(doc(fb.db, "users", uid), {
+        accountStatus: nextStatus,
+        isVerified: Boolean(approved),
+        updatedAt: serverTimestamp()
+      });
+      showToast(
+        approved
+          ? `${name} approved & added to the official ISCEB Student List (Synced Live).`
+          : `${name} suspended / removed from approved ISCEB Student access.`
+      );
+      return;
+    } catch (err) {
+      showToast(`Updated locally; Firestore update note: ${err?.message || err}`, true);
+      return;
+    }
+  }
+
+  showToast(
+    approved
+      ? `${name} approved & added to the official ISCEB Student List.`
+      : `${name} access suspended.`
+  );
 }
 
 setupListeners();

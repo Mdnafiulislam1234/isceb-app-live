@@ -3,9 +3,12 @@ package com.example
 import android.content.Context
 import androidx.test.core.app.ApplicationProvider
 import com.example.data.SupplyChainRepository
+import com.example.model.AccountStatus
 import com.example.model.CertificateStatus
 import com.example.model.ClassStatus
 import com.example.model.CoursePart
+import com.example.model.UserProfile
+import com.example.model.UserRole
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
@@ -31,6 +34,23 @@ class ExampleRobolectricTest {
         context.getSharedPreferences("supply_chain_masterclass_prefs", Context.MODE_PRIVATE)
             .edit().clear().commit()
         repository = SupplyChainRepository(context)
+    }
+
+    private fun registerAndApproveStudent(
+        fullName: String = "Test Approved Student",
+        email: String = "approved.student@isceb.org"
+    ): UserProfile {
+        val registered = repository.signInOrRegisterStudentAccount(
+            fullName = fullName,
+            email = email
+        )
+        return repository.adminUpdateUserAccess(
+            userId = registered.id,
+            role = UserRole.STUDENT,
+            accountStatus = AccountStatus.ACTIVE,
+            isVerified = true,
+            assignedModuleIds = emptySet()
+        ) ?: registered
     }
 
     @Test
@@ -170,6 +190,7 @@ class ExampleRobolectricTest {
 
     @Test
     fun `test interactive exam scoring and auto-submit timeout`() {
+        registerAndApproveStudent("Exam Candidate", "exam.candidate@isceb.org")
         val mod2Exam = repository.moduleExams.value.find { it.id == "exam-mod-2" }!!
         val answers = mod2Exam.questions.associate { it.id to it.correctOptionIndex }
 
@@ -190,7 +211,7 @@ class ExampleRobolectricTest {
 
     @Test
     fun `test assignment submission and grading workflow`() {
-        val student = repository.signInOrRegisterStudentAccount(
+        val student = registerAndApproveStudent(
             fullName = "Nadia Rahman",
             email = "nadia.rahman@isceb.org"
         )
@@ -215,6 +236,7 @@ class ExampleRobolectricTest {
 
     @Test
     fun `test active learning time and paused playback logic`() {
+        registerAndApproveStudent("Playback Learner", "playback@isceb.org")
         val classId = "class-1"
         assertEquals(0L, repository.studentProgressMap.value[classId]?.activeLearningSeconds ?: 0L)
 
@@ -233,6 +255,7 @@ class ExampleRobolectricTest {
 
     @Test
     fun `test authoritative completion rules enforcement`() {
+        registerAndApproveStudent("Completion Learner", "completion@isceb.org")
         val classId = "class-1"
         val settings = repository.adminSettings.value
         assertEquals(60L, settings.minLearningTimeSeconds)
@@ -266,7 +289,7 @@ class ExampleRobolectricTest {
 
     @Test
     fun `test multi-user progress isolation across logout and switch`() {
-        val student1 = repository.signInOrRegisterStudentAccount(
+        val student1 = registerAndApproveStudent(
             fullName = "Nadia Rahman",
             email = "nadia@isceb.org"
         )
@@ -279,7 +302,7 @@ class ExampleRobolectricTest {
         repository.signOutAccount()
         assertEquals("guest-unauthenticated", repository.currentUser.value.id)
 
-        val student2 = repository.signInOrRegisterStudentAccount(
+        val student2 = registerAndApproveStudent(
             fullName = "Tariq Hasan",
             email = "tariq@isceb.org"
         )
@@ -302,7 +325,7 @@ class ExampleRobolectricTest {
 
     @Test
     fun `test certificate generation for SCM Global PGD and verification`() {
-        repository.signInOrRegisterStudentAccount(
+        registerAndApproveStudent(
             fullName = "Farhana Akter",
             email = "farhana@isceb.org"
         )
@@ -642,7 +665,8 @@ class ExampleRobolectricTest {
         assertEquals(103, updatedManifest.versionCode)
         assertEquals(com.example.model.SyncStatus.SYNCED_SUCCESS, repository.syncStatus.value)
 
-        // Verify sync retains student records
+        // Verify sync retains student records (requires approved student)
+        registerAndApproveStudent("Sync Retained Learner", "sync.learner@isceb.org")
         repository.recordActiveLearningTime("class-1", 120L)
         val studentProgressBefore = repository.studentProgressMap.value["class-1"]
         assertNotNull(studentProgressBefore)

@@ -73,7 +73,8 @@ fun AssignmentDialog(
     onGrade: (submissionId: String, marks: Int, feedback: String) -> Unit,
     onDismiss: () -> Unit,
     canGrade: Boolean = isAdmin,
-    submissionsForStaff: List<AssignmentSubmission> = emptyList()
+    submissionsForStaff: List<AssignmentSubmission> = emptyList(),
+    isApprovedForSubmission: Boolean = true
 ) {
     var selectedStaffSubmissionId by remember(submissionsForStaff, currentSubmission) {
         mutableStateOf(
@@ -107,7 +108,7 @@ fun AssignmentDialog(
     }
     val dueMs = assignment.dueDateMs
     val isExpired = dueMs != null && nowMs > dueMs
-    val canEditSubmission = !isLockedAfterGrading && !isExpired
+    val canEditSubmission = isApprovedForSubmission && !isLockedAfterGrading && !isExpired
 
     Dialog(
         onDismissRequest = onDismiss,
@@ -414,7 +415,25 @@ fun AssignmentDialog(
 
                             Spacer(modifier = Modifier.height(12.dp))
 
-                            if (isLockedAfterGrading) {
+                            if (!isApprovedForSubmission) {
+                                Button(
+                                    onClick = {},
+                                    enabled = false,
+                                    colors = ButtonDefaults.buttonColors(
+                                        disabledContainerColor = GoldMetallic.copy(alpha = 0.22f),
+                                        disabledContentColor = GoldDark
+                                    ),
+                                    shape = RoundedCornerShape(8.dp),
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .testTag("btn_assignment_pending_approval")
+                                ) {
+                                    Text(
+                                        text = "Pending ISCEB Admin Approval",
+                                        fontWeight = FontWeight.Bold
+                                    )
+                                }
+                            } else if (isLockedAfterGrading) {
                                 Text(
                                     text = "This assignment has been officially graded and locked against further edits.",
                                     fontSize = 11.5.sp,

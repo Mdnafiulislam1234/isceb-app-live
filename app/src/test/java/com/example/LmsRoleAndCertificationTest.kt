@@ -6,6 +6,8 @@ import com.example.data.SupplyChainRepository
 import com.example.model.AccountStatus
 import com.example.model.CertificateStatus
 import com.example.model.CertificationEligibilityStatus
+import com.example.model.ClassStatus
+import com.example.model.UserProfile
 import com.example.model.UserRole
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -33,6 +35,16 @@ class LmsRoleAndCertificationTest {
         repository = SupplyChainRepository(context)
     }
 
+    private fun approveStudentAccount(studentId: String): UserProfile {
+        return repository.adminUpdateUserAccess(
+            userId = studentId,
+            role = UserRole.STUDENT,
+            accountStatus = AccountStatus.ACTIVE,
+            isVerified = true,
+            assignedModuleIds = emptySet()
+        )!!
+    }
+
     @Test
     fun `demo student profiles removed and initial unauthenticated state defaults to guest`() {
         val allNames = repository.availableUsers.map { it.fullName }
@@ -56,6 +68,10 @@ class LmsRoleAndCertificationTest {
             mobileNumber = "01711-000111"
         )
         assertEquals(UserRole.STUDENT, registered.role)
+        assertEquals(AccountStatus.PENDING_VERIFICATION, registered.accountStatus)
+        assertFalse(registered.isVerified)
+        assertTrue(registered.isPendingApproval)
+        assertFalse(registered.isApprovedStudent)
         assertTrue(registered.studentId.startsWith("ISCEB-PGD-"))
         assertEquals("Mahmudul Hasan", repository.currentUser.value.fullName)
         assertTrue(repository.hasSignedInAccount.value)
@@ -114,7 +130,8 @@ class LmsRoleAndCertificationTest {
 
     @Test
     fun `pdf page telemetry separates active reading from idle time and enforces study gate`() {
-        repository.signInOrRegisterStudentAccount("Tasnia Rahman", "tasnia@example.com")
+        val stu = repository.signInOrRegisterStudentAccount("Tasnia Rahman", "tasnia@example.com")
+        approveStudentAccount(stu.id)
         repository.recordPdfPageStudy("class-1", currentPage = 1, totalPages = 5, secondsReading = 20L, idleExcludedSecondsToAdd = 15L)
         repository.recordPdfPageStudy("class-1", currentPage = 3, totalPages = 5, secondsReading = 30L, explicitConfirm = true)
 
@@ -131,7 +148,8 @@ class LmsRoleAndCertificationTest {
 
     @Test
     fun `exam max attempts enforcement and graded assignment modification lock`() {
-        repository.signInOrRegisterStudentAccount("Rafiqul Islam", "rafiqul@example.com")
+        val stu = repository.signInOrRegisterStudentAccount("Rafiqul Islam", "rafiqul@example.com")
+        approveStudentAccount(stu.id)
         val exam = repository.moduleExams.value.first { it.id == "exam-mod-1" }
         val updatedExam = repository.createOrUpdateExam(exam.copy(maxAttempts = 2))
 
@@ -159,7 +177,9 @@ class LmsRoleAndCertificationTest {
 
     @Test
     fun `admin certificate reissue revoke reinstate and audit log trail`() {
-        val student = repository.signInOrRegisterStudentAccount("Farhan Sadik", "farhan@example.com")
+        val student = approveStudentAccount(
+            repository.signInOrRegisterStudentAccount("Farhan Sadik", "farhan@example.com").id
+        )
         assertEquals(CertificationEligibilityStatus.NOT_YET_ELIGIBLE, repository.evaluateCertificateEligibility().status)
 
         repository.fastTrackCompleteAllClasses()
@@ -224,7 +244,8 @@ class LmsRoleAndCertificationTest {
         assertEquals(20, customExam.totalMarks)
         assertEquals(2, customExam.questions.size)
 
-        repository.signInOrRegisterStudentAccount("Nabila Chowdhury", "nabila@example.com")
+        val stu = repository.signInOrRegisterStudentAccount("Nabila Chowdhury", "nabila@example.com")
+        approveStudentAccount(stu.id)
         val (canStartExpiredExam, examReason) = repository.canStudentStartExam(customExam.id)
         assertFalse("Expired exam cutoff must block starting exam", canStartExpiredExam)
         assertNotNull(examReason)
@@ -264,6 +285,64 @@ class LmsRoleAndCertificationTest {
 
         assertTrue(repository.deleteExam(customExam.id))
         assertTrue(repository.deleteAssignment(timedAssignment.id))
+    }
+
+    @Test
+    fun `pending student cannot record class progress start exams submit assignments or generate certificates until admin approves`() {
+        val pending = repository.signInOrRegisterStudentAccount(
+            fullName = "Sadia Afrin",
+            email = "sadia.pending@isceb-student.org",
+            organization = "Pending Corp"
+        )
+        assertTrue(pending.isPendingApproval)
+        assertFalse(pending.isApprovedStudent)
+        assertTrue(repository.isStudentActivityBlocked(pending.id))
+
+        // Attempt study tracking, PDF confirmation, quiz, manual toggle, exam, assignment, and certificate generation while unapproved
+        repository.recordActiveLearningTime("class-1", 120L, playbackPercent = 95f)
+        repository.recordPdfPageStudy("class-1", currentPage = 2, totalPages = 3, secondsReading = 60L, explicitConfirm = true)
+        assertFalse(repository.submitQuiz("class-1", 100))
+        repository.toggleComplete("class-1")
+        repository.fastTrackCompleteAllClasses()
+
+        assertTrue(repository.studentProgressMap.value.isEmpty())
+        assertEquals(0, repository.progress.value.completedClassIds.size)
+        assertEquals(0L, repository.progress.value.totalActiveLearningSeconds)
+        assertFalse(repository.classes.value.first { it.id == "class-1" }.isCompleted)
+        assertEquals(ClassStatus.NOT_STARTED, repository.classes.value.first { it.id == "class-1" }.status)
+
+        val (canStartExam, examLockReason) = repository.canStudentStartExam("exam-mod-1")
+        assertFalse(canStartExam)
+        assertNotNull(examLockReason)
+
+        val (canSubmitAsg, asgLockReason) = repository.canStudentSubmitAssignment("asg-1")
+        assertFalse(canSubmitAsg)
+        assertNotNull(asgLockReason)
+
+        val pendingElig = repository.evaluateCertificateEligibility(pending.id)
+        assertFalse(pendingElig.isEligible)
+        assertEquals(0, pendingElig.completedRequiredCount)
+        assertNull(repository.generateCertificateForStudent(pending.id))
+
+        // Admin approves the student from Admin Panel
+        val approved = approveStudentAccount(pending.id)
+        assertTrue(approved.isApprovedStudent)
+        assertFalse(approved.isPendingApproval)
+        assertFalse(repository.isStudentActivityBlocked(approved.id))
+        assertTrue(repository.canStudentStartExam("exam-mod-1").first)
+        assertTrue(repository.canStudentSubmitAssignment("asg-1").first)
+
+        // Now coursework progress, exam, assignment, and certificate unlock cleanly
+        repository.recordActiveLearningTime("class-1", 90L, playbackPercent = 95f)
+        assertTrue(repository.submitQuiz("class-1", 100))
+        assertTrue(repository.classes.value.first { it.id == "class-1" }.isCompleted)
+        assertEquals(1, repository.progress.value.completedClassIds.size)
+
+        repository.fastTrackCompleteAllClasses()
+        assertTrue(repository.evaluateCertificateEligibility(approved.id).isEligible)
+        val cert = repository.generateCertificateForStudent(approved.id)
+        assertNotNull(cert)
+        assertEquals(CertificateStatus.VALID, cert!!.status)
     }
 }
 

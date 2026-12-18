@@ -98,7 +98,7 @@ function validProgressPayload(userId, classId) {
   };
 }
 
-function validStudentAccountPayload(uid, studentCode, fullName, email) {
+function validStudentAccountPayload(uid, studentCode, fullName, email, overrides = {}) {
   return {
     uid,
     studentId: studentCode,
@@ -110,12 +110,24 @@ function validStudentAccountPayload(uid, studentCode, fullName, email) {
     designation: "PGD Candidate",
     mobileNumber: "+8801700000000",
     enrolledProgram: "Post Graduate Diploma (PGD) in SCM",
-    accountStatus: "ACTIVE",
+    accountStatus: "PENDING_VERIFICATION",
     isVerified: false,
     assignedModuleIds: [],
     createdAt: FIXED_PAST_TIME,
     updatedAt: nowPast(),
+    ...overrides,
   };
+}
+
+async function seedApprovedStudent(adminDb, uid, studentCode, fullName, email) {
+  await assertSucceeds(
+    adminDb.collection("users").doc(uid).set(
+      validStudentAccountPayload(uid, studentCode, fullName, email, {
+        accountStatus: "ACTIVE",
+        isVerified: true,
+      })
+    )
+  );
 }
 
 function validTeacherAccountPayload(uid, email, assignedModuleIds) {
@@ -180,11 +192,19 @@ test("Student user: can create & update own safe profile fields; CANNOT self-pro
     .authenticatedContext(BOB_UID, { email: "bob@test.com", email_verified: true })
     .firestore();
 
+  // Student self-create MUST start as PENDING_VERIFICATION with isVerified=false; self-approving ACTIVE on create fails
+  await assertFails(
+    aliceDb.collection("users").doc(ALICE_UID).set(
+      validStudentAccountPayload(ALICE_UID, "ISCEB-PGD-2026-1001", "Alice Rahman", "alice@test.com", {
+        accountStatus: "ACTIVE",
+      })
+    )
+  );
   await assertSucceeds(
     aliceDb.collection("users").doc(ALICE_UID).set(validStudentAccountPayload(ALICE_UID, "ISCEB-PGD-2026-1001", "Alice Rahman", "alice@test.com"))
   );
 
-  // Self-updating safe profile fields (including compressed avatar data URI) succeeds
+  // Self-updating safe profile fields (including compressed avatar data URI) succeeds while PENDING_VERIFICATION
   await assertSucceeds(
     aliceDb.collection("users").doc(ALICE_UID).update({
       fullName: "Alice Rahman MBA",
@@ -202,11 +222,18 @@ test("Student user: can create & update own safe profile fields; CANNOT self-pro
     })
   );
 
-  // Self-promoting to TEACHER or ADMIN or changing studentId/isVerified fails
+  // Self-promoting to TEACHER or ADMIN or changing studentId/isVerified/accountStatus fails
   await assertFails(
     aliceDb.collection("users").doc(ALICE_UID).update({
       role: "TEACHER",
       assignedModuleIds: ["mod-1"],
+      updatedAt: nowPast(),
+    })
+  );
+  await assertFails(
+    aliceDb.collection("users").doc(ALICE_UID).update({
+      accountStatus: "ACTIVE",
+      isVerified: true,
       updatedAt: nowPast(),
     })
   );
@@ -278,6 +305,7 @@ test("Teacher RBAC scoping: Teacher can create/grade in assigned modules (mod-1)
   await assertSucceeds(
     adminDb.collection("users").doc(TEACHER_UID).set(validTeacherAccountPayload(TEACHER_UID, "karim@isceb.org", ["mod-1"]))
   );
+  await seedApprovedStudent(adminDb, ALICE_UID, "ISCEB-PGD-2026-1001", "Alice Rahman", "alice@test.com");
 
   const validAsg = {
     id: "asg-mod1-custom",
@@ -419,6 +447,8 @@ test("Certificates registry: owner issues valid cert; cannot issue for another s
     updatedAt: nowPast(),
   };
 
+  await seedApprovedStudent(adminDb, ALICE_UID, "ISCEB-PGD-2026-1001", "Alice Rahman", "alice@test.com");
+
   // Alice issues her earned certificate
   await assertSucceeds(aliceDb.collection("certificates").doc(certId).set(validCert));
   await assertSucceeds(aliceDb.collection("users").doc(ALICE_UID).collection("certificates").doc(certId).set(validCert));
@@ -443,12 +473,20 @@ test("Certificates registry: owner issues valid cert; cannot issue for another s
 });
 
 test("Student progress isolation: owner writes PDF/playback progress; cross-user access & immutable tampering fail", async () => {
+  const adminDb = testEnv
+    .authenticatedContext(ADMIN_UID, {
+      email: "www.mdnafiulislam@gmail.com",
+      email_verified: true,
+    })
+    .firestore();
   const aliceDb = testEnv
     .authenticatedContext(ALICE_UID, { email: "alice@test.com", email_verified: true })
     .firestore();
   const bobDb = testEnv
     .authenticatedContext(BOB_UID, { email: "bob@test.com", email_verified: true })
     .firestore();
+
+  await seedApprovedStudent(adminDb, ALICE_UID, "ISCEB-PGD-2026-1001", "Alice Rahman", "alice@test.com");
 
   await assertSucceeds(
     aliceDb.collection("users").doc(ALICE_UID).collection("progress").doc("class-1").set(validProgressPayload(ALICE_UID, "class-1"))
@@ -542,6 +580,9 @@ test("Discussion Box: any signed-in student can ask questions and reply to peers
     updatedAt: nowPast(),
   };
 
+  await seedApprovedStudent(adminDb, ALICE_UID, "ISCEB-PGD-2026-1001", "Alice Rahman", "alice@test.com");
+  await seedApprovedStudent(adminDb, BOB_UID, "ISCEB-PGD-2026-1002", "Bob Hasan", "bob@test.com");
+
   // Unauthenticated access denied
   await assertFails(unauthDb.collection("discussions").doc("thread-scm-1").set(threadPayload));
   await assertFails(unauthDb.collection("discussions").get());
@@ -622,4 +663,136 @@ test("Discussion Box: any signed-in student can ask questions and reply to peers
     adminDb.collection("discussions").doc("thread-scm-1").collection("replies").doc("reply-bob-1").delete()
   );
 });
+
+test("Admin approval gate: PENDING_VERIFICATION students can browse curriculum & discussions but CANNOT write progress, assessments, certificates, or discussions until Admin approves", async () => {
+  const adminDb = testEnv
+    .authenticatedContext(ADMIN_UID, {
+      email: "www.mdnafiulislam@gmail.com",
+      email_verified: true,
+    })
+    .firestore();
+  const aliceDb = testEnv
+    .authenticatedContext(ALICE_UID, { email: "alice@test.com", email_verified: true })
+    .firestore();
+
+  // Admin publishes catalog and Alice registers as PENDING_VERIFICATION (unverified)
+  await assertSucceeds(adminDb.collection("curriculum_catalogs").doc("live").set(validCatalogPayload(ADMIN_UID)));
+  await assertSucceeds(
+    aliceDb.collection("users").doc(ALICE_UID).set(validStudentAccountPayload(ALICE_UID, "ISCEB-PGD-2026-1099", "Alice Pending", "alice@test.com"))
+  );
+
+  // Pending student CAN browse catalog & view discussions
+  await assertSucceeds(aliceDb.collection("curriculum_catalogs").doc("live").get());
+  await assertSucceeds(aliceDb.collection("discussions").get());
+
+  // Pending student CANNOT record class progress, submit exams/assignments, generate certificates, or post discussions
+  await assertFails(
+    aliceDb.collection("users").doc(ALICE_UID).collection("progress").doc("class-1").set(validProgressPayload(ALICE_UID, "class-1"))
+  );
+  await assertFails(
+    aliceDb.collection("submissions").doc("sub-pending").set({
+      submissionId: "sub-pending",
+      assignmentId: "asg-1",
+      moduleId: "mod-1",
+      studentId: ALICE_UID,
+      studentName: "Alice Pending",
+      submissionText: "Attempt before approval",
+      attachedFileName: null,
+      submissionTimestamp: 1763300100000,
+      marksAwarded: null,
+      feedback: null,
+      isGraded: false,
+      status: "SUBMITTED",
+      gradedByUid: null,
+      gradedByName: null,
+      gradedTimestamp: null,
+      createdAt: FIXED_PAST_TIME,
+      updatedAt: nowPast(),
+    })
+  );
+  await assertFails(
+    aliceDb.collection("exam_attempts").doc("att-pending").set({
+      attemptId: "att-pending",
+      examId: "exam-mod-1",
+      moduleId: "mod-1",
+      studentId: ALICE_UID,
+      studentAnswers: { "q-1": 0 },
+      scoreMarks: 10,
+      totalMarks: 10,
+      percentage: 100,
+      isPassed: true,
+      startTimeMs: 1763300000000,
+      submittedTimeMs: 1763300100000,
+      isAutoSubmittedOnTimeout: false,
+      createdAt: FIXED_PAST_TIME,
+    })
+  );
+  await assertFails(
+    aliceDb.collection("certificates").doc("ISCEB-SCM-202611-PEND99").set({
+      certificateId: "ISCEB-SCM-202611-PEND99",
+      studentId: ALICE_UID,
+      studentCode: "ISCEB-PGD-2026-1099",
+      studentName: "Alice Pending",
+      courseTitle: "Post Graduate Diploma (PGD) in SCM",
+      issueDate: "November 19, 2026",
+      issueTimestamp: 1763300300000,
+      institutionName: "ISCEB",
+      officialWebsite: "www.isceb.org",
+      authorizedSigner: "Md. Amirul Islam, Founder of ISCEB",
+      status: "VALID",
+      revocationReason: null,
+      revocationTimestamp: null,
+      completedClassesCount: 48,
+      totalRequiredClasses: 48,
+      verificationUrl: "https://www.isceb.org/verify/ISCEB-SCM-202611-PEND99",
+      createdAt: FIXED_PAST_TIME,
+      updatedAt: nowPast(),
+    })
+  );
+  await assertFails(
+    aliceDb.collection("discussions").doc("thread-pending").set({
+      id: "thread-pending",
+      title: "Question before approval",
+      question: "Am I allowed to post yet?",
+      moduleTag: "Module 1",
+      authorUid: ALICE_UID,
+      authorName: "Alice Pending",
+      authorRole: "STUDENT",
+      isResolved: false,
+      timestampMs: 1763301000000,
+      createdAt: FIXED_PAST_TIME,
+      updatedAt: nowPast(),
+    })
+  );
+
+  // Admin approves Alice -> ACTIVE & isVerified=true
+  await assertSucceeds(
+    adminDb.collection("users").doc(ALICE_UID).update({
+      accountStatus: "ACTIVE",
+      isVerified: true,
+      updatedAt: nowPast(),
+    })
+  );
+
+  // Immediately after approval, Alice CAN record class progress & post discussions
+  await assertSucceeds(
+    aliceDb.collection("users").doc(ALICE_UID).collection("progress").doc("class-1").set(validProgressPayload(ALICE_UID, "class-1"))
+  );
+  await assertSucceeds(
+    aliceDb.collection("discussions").doc("thread-approved").set({
+      id: "thread-approved",
+      title: "Approved question",
+      question: "Now I am an approved ISCEB student!",
+      moduleTag: "Module 1",
+      authorUid: ALICE_UID,
+      authorName: "Alice Pending",
+      authorRole: "STUDENT",
+      isResolved: false,
+      timestampMs: 1763301200000,
+      createdAt: FIXED_PAST_TIME,
+      updatedAt: nowPast(),
+    })
+  );
+});
+
 

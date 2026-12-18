@@ -129,6 +129,7 @@ fun ClassDetailScreen(
     canDownloadMedia: Boolean = courseClass.allowMediaDownload || isAdmin || canManageClass,
     onPdfPageStudyTick: (currentPage: Int, totalPages: Int, activeDeltaSec: Long, idleDeltaSec: Long) -> Unit = { _, _, _, _ -> },
     onVideoPlaybackProgress: (positionMs: Long, durationMs: Long, isPlaying: Boolean) -> Unit = { _, _, _ -> },
+    isPendingApproval: Boolean = false,
     modifier: Modifier = Modifier
 ) {
     BackHandler { onBack() }
@@ -248,6 +249,38 @@ fun ClassDetailScreen(
                         Text(
                             text = "${courseClass.durationMinutes} Minutes Comprehensive Study",
                             style = MaterialTheme.typography.labelSmall.copy(color = Color(0xFFD6E2F0), fontSize = 12.sp)
+                        )
+                    }
+                }
+            }
+        }
+
+        if (isPendingApproval && !canManageClass) {
+            item {
+                Card(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp)
+                        .testTag("card_class_pending_approval"),
+                    colors = CardDefaults.cardColors(containerColor = Color(0xFFFFFBEB)),
+                    border = androidx.compose.foundation.BorderStroke(1.dp, GoldMetallic),
+                    shape = RoundedCornerShape(14.dp)
+                ) {
+                    Column(
+                        modifier = Modifier.padding(14.dp),
+                        verticalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
+                        Text(
+                            text = "View-Only Preview • Pending ISCEB Admin Approval",
+                            fontWeight = FontWeight.Bold,
+                            fontSize = 13.sp,
+                            color = NavyDark
+                        )
+                        Text(
+                            text = "You can watch videos, listen to audio, and read PDFs in this class, but study time, completion status, and quizzes will not record until an Administrator approves your registration.",
+                            fontSize = 11.5.sp,
+                            color = Color(0xFF475569),
+                            lineHeight = 16.sp
                         )
                     }
                 }
@@ -388,11 +421,11 @@ fun ClassDetailScreen(
                             if (!pdfConfirmed) {
                                 OutlinedButton(
                                     onClick = onConfirmPdfRead,
-                                    enabled = canConfirmPdf,
-                                    modifier = Modifier.height(32.dp).testTag("btn_confirm_pdf_read"),
+                                    enabled = canConfirmPdf && !isPendingApproval,
+                                    modifier = Modifier.heightIn(min = 48.dp).testTag("btn_confirm_pdf_read"),
                                     shape = RoundedCornerShape(6.dp)
                                 ) {
-                                    Text("Confirm Read", fontSize = 10.sp)
+                                    Text(if (isPendingApproval && !canManageClass) "Approval Needed" else "Confirm Read", fontSize = 10.sp)
                                 }
                             } else {
                                 Icon(imageVector = Icons.Default.Check, contentDescription = null, tint = SuccessGreen, modifier = Modifier.size(16.dp))
@@ -413,19 +446,29 @@ fun ClassDetailScreen(
                                 style = MaterialTheme.typography.bodySmall.copy(
                                     fontWeight = if (quizPassed) FontWeight.Bold else FontWeight.Normal,
                                     color = if (quizPassed) SuccessGreen else NavyPrimary
-                                )
+                                ),
+                                modifier = Modifier.weight(1f)
                             )
 
                             Button(
                                 onClick = onTakeQuiz,
-                                modifier = Modifier.height(30.dp).testTag("btn_take_quiz"),
+                                enabled = canManageClass || !isPendingApproval,
+                                modifier = Modifier.heightIn(min = 48.dp).testTag("btn_take_quiz"),
                                 colors = ButtonDefaults.buttonColors(
                                     containerColor = if (quizPassed) Color(0xFFDCFCE7) else NavyPrimary,
                                     contentColor = if (quizPassed) SuccessGreen else GoldMetallic
                                 ),
                                 shape = RoundedCornerShape(6.dp)
                             ) {
-                                Text(if (quizPassed) "Retake Quiz" else "Take Quiz", fontSize = 10.sp, fontWeight = FontWeight.Bold)
+                                Text(
+                                    text = when {
+                                        isPendingApproval && !canManageClass -> "Locked"
+                                        quizPassed -> "Retake Quiz"
+                                        else -> "Take Quiz"
+                                    },
+                                    fontSize = 10.sp,
+                                    fontWeight = FontWeight.Bold
+                                )
                             }
                         }
                     }

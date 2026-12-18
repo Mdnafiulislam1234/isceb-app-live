@@ -134,6 +134,7 @@ fun HomeScreen(
     onOpenNoticeBoard: () -> Unit = {},
     onOpenDiscussionBox: () -> Unit = {},
     onOpenAdminGovernance: () -> Unit = {},
+    isPendingApproval: Boolean = false,
     modifier: Modifier = Modifier
 ) {
     val visibleClasses = remember(classes, isAdmin) {
@@ -214,6 +215,38 @@ fun HomeScreen(
                             letterSpacing = 0.5.sp
                         )
                     )
+                }
+            }
+        }
+
+        if (isPendingApproval) {
+            item {
+                Card(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp)
+                        .testTag("card_home_pending_approval"),
+                    colors = CardDefaults.cardColors(containerColor = Color(0xFFFFFBEB)),
+                    border = androidx.compose.foundation.BorderStroke(1.dp, GoldMetallic),
+                    shape = RoundedCornerShape(14.dp)
+                ) {
+                    Column(
+                        modifier = Modifier.padding(14.dp),
+                        verticalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
+                        Text(
+                            text = "Pending ISCEB Admin Approval (View-Only Mode)",
+                            fontWeight = FontWeight.Bold,
+                            fontSize = 13.sp,
+                            color = NavyDark
+                        )
+                        Text(
+                            text = "You can view classes now, but you are not yet listed as an approved ISCEB student. Lesson progress, tasks, exams, and certificates unlock only after Admin approval.",
+                            fontSize = 11.5.sp,
+                            color = Color(0xFF475569),
+                            lineHeight = 16.sp
+                        )
+                    }
                 }
             }
         }

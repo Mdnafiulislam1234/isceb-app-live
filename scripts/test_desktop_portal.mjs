@@ -475,7 +475,7 @@ test("Mobile Web PWA mirrors Native Android 5-tab bottom bar, topbar, Student Pr
   assert.ok(desktopCss.includes(".profile-portal-stack"));
 
   assert.ok(appJs.includes("function renderProfile()"));
-  assert.ok(appJs.includes("Create / Sign In Student Account"));
+  assert.ok(appJs.includes("Student Account Sign-In"));
   assert.ok(appJs.includes("Google Cloud Auto-Sync"));
   assert.ok(appJs.includes("Administrator Management Mode"));
   assert.ok(appJs.includes("App Updates &amp; Online APK") || appJs.includes("App Updates & Online APK"));
@@ -561,7 +561,7 @@ test("Profile hero layout avoids vertical character breaking and Admin Roster tr
   });
   assert.equal(createUserDoc.uid, "stu-uid-9837");
   assert.equal(createUserDoc.role, "STUDENT");
-  assert.equal(createUserDoc.accountStatus, "ACTIVE");
+  assert.equal(createUserDoc.accountStatus, "PENDING_VERIFICATION");
   assert.equal(createUserDoc.isVerified, false);
   assert.deepEqual(createUserDoc.assignedModuleIds, []);
   assert.equal(
@@ -1146,4 +1146,43 @@ test("Open Student Discussion Box supports asking questions, peer replies, Fires
   assert.ok(appJs.includes('id="discussionQuestionForm"') && appJs.includes("discussion-reply-form"));
 });
 
+test("Pending student registration requires Admin Panel approval before progress tracking, activities, or certificate generation unlock", () => {
+  // Preset official directory students remain ACTIVE & verified while new self-registrations start PENDING_VERIFICATION
+  assert.ok(AVAILABLE_USERS.filter((u) => u.role === "STUDENT").every((u) => u.accountStatus === "ACTIVE" && u.isVerified === true));
+
+  const newStudentPayload = buildFirestoreUserAccountPayload({
+    uid: "pending-stu-101",
+    studentId: "ISCEB-2026-101",
+    fullName: "Nafisa Tabassum",
+    email: "nafisa@isceb-student.org",
+    isCreate: true,
+    serverTimestampToken: "TS"
+  });
+  assert.equal(newStudentPayload.accountStatus, "PENDING_VERIFICATION");
+  assert.equal(newStudentPayload.isVerified, false);
+
+  // Even if completion maps exist, unapproved students remain locked at 0 progress and cannot generate certificates
+  const allCompletedMap = Object.fromEntries(INITIAL_CLASSES.map((c) => [c.id, { completed: true }]));
+  const unapprovedCertRes = evaluateCertificateEligibility({
+    classes: INITIAL_CLASSES,
+    completedMap: allCompletedMap,
+    exams: INITIAL_EXAMS,
+    examAttempts: INITIAL_EXAMS.map((ex) => ({ examId: ex.id, passed: true })),
+    assignments: INITIAL_ASSIGNMENTS,
+    assignmentSubmissionsMap: Object.fromEntries(INITIAL_ASSIGNMENTS.map((a) => [a.id, { text: "Done", submittedAt: 1000 }])),
+    isGuest: false,
+    isApprovedStudent: false
+  });
+  assert.equal(unapprovedCertRes.eligible, false);
+  assert.equal(unapprovedCertRes.completedClasses, 0);
+  assert.equal(unapprovedCertRes.allClassesCompleted, false);
+  assert.ok(unapprovedCertRes.missingRequirements.some((r) => r.includes("ISCEB Admin Panel approval")));
+
+  const appJs = fs.readFileSync("./public/desktop/app.js", "utf8");
+  assert.ok(appJs.includes("function isApprovedStudentUser(") && appJs.includes("function isPendingStudentApproval("));
+  assert.ok(appJs.includes("function canActiveUserRecordActivity(") && appJs.includes("function applyRemoteOwnUserApproval("));
+  assert.ok(appJs.includes("function adminSetStudentApproval("));
+  assert.ok(appJs.includes('data-action="admin-approve-student"') && appJs.includes('data-action="admin-reject-student"'));
+  assert.ok(appJs.includes("Pending Student Approvals") && appJs.includes("Approved ISCEB Students List"));
+});
 

@@ -668,4 +668,41 @@ class SecurityAndFixVerificationTest {
         composeTestRule.onNodeWithTag("badge_admin_google_verified").performScrollTo().assertIsDisplayed()
         composeTestRule.onNodeWithTag("input_admin_new_password").performScrollTo().assertIsEnabled()
     }
+
+    @Test
+    fun `android admin session is strictly in-memory and auto-logs out on app restart`() {
+        val prefs = context.getSharedPreferences("test_admin_auth_ephemeral_prefs", Context.MODE_PRIVATE).also {
+            it.edit().clear().commit()
+        }
+        val authSession1 = AdminAuthManager(prefs)
+        val setupRes = authSession1.setupInitialPassword(
+            adminId = AdminAuthManager.ADMIN_NAFIUL_ID,
+            newPassword = "DevGuard!842",
+            confirmPassword = "DevGuard!842",
+            verifiedGoogleEmail = "www.mdnafiulislam@gmail.com"
+        )
+        assertTrue(setupRes is AdminAuthResult.Authenticated)
+        assertEquals(AdminAuthManager.ADMIN_NAFIUL_ID, authSession1.getValidatedSessionAdminId())
+
+        // SharedPreferences must NEVER persist session tokens
+        assertNull(prefs.getString("admin_session_admin_id", null))
+        assertNull(prefs.getString("admin_session_token", null))
+        assertNull(prefs.getString("admin_session_mac", null))
+
+        // Simulated app close & reopen (fresh AdminAuthManager instance) -> automatically logged out
+        val authSession2 = AdminAuthManager(prefs)
+        assertNull(authSession2.getValidatedSessionAdminId())
+
+        // Legacy persisted session left over from older versions is purged immediately on startup
+        prefs.edit()
+            .putString("admin_session_admin_id", AdminAuthManager.ADMIN_NAFIUL_ID)
+            .putString("admin_session_token", "stale-tok")
+            .putString("admin_session_mac", "stale-mac")
+            .putLong("admin_session_expires_at", System.currentTimeMillis() + 999_999L)
+            .commit()
+        val authSession3 = AdminAuthManager(prefs)
+        assertNull(authSession3.getValidatedSessionAdminId())
+        assertNull(prefs.getString("admin_session_admin_id", null))
+    }
 }
+

@@ -2362,7 +2362,29 @@ class SupplyChainViewModel(application: Application) : AndroidViewModel(applicat
         return result
     }
 
-    fun logoutAdmin() {
+    private var adminBackgroundedAtMs: Long = 0L
+
+    fun onAppBackgrounded() {
+        if (isAdminLoggedIn.value && _uploadProgress.value == null) {
+            adminBackgroundedAtMs = System.currentTimeMillis()
+        }
+    }
+
+    fun onAppResumed() {
+        val backgroundedAt = adminBackgroundedAtMs
+        adminBackgroundedAtMs = 0L
+        if (
+            isAdminLoggedIn.value &&
+            backgroundedAt > 0L &&
+            _uploadProgress.value == null &&
+            (System.currentTimeMillis() - backgroundedAt) >= 60_000L
+        ) {
+            logoutAdmin(message = "Admin Panel auto-logged out for security.")
+        }
+    }
+
+    fun logoutAdmin(message: String = "Exited Administrator Mode.") {
+        adminBackgroundedAtMs = 0L
         staffListenerJob?.cancel()
         staffListenerJob = null
         repository.deactivateAdminSession()
@@ -2371,7 +2393,7 @@ class SupplyChainViewModel(application: Application) : AndroidViewModel(applicat
             _currentScreen.value = Screen.Main
             _navigationStack.clear()
         }
-        showNotification("Exited Administrator Mode.")
+        showNotification(message)
     }
 
     fun addModule(title: String, description: String, category: String, hours: Int) {

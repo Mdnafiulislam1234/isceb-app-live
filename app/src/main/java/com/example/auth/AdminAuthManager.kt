@@ -66,8 +66,15 @@ class AdminAuthManager(
     private val timeProvider: () -> Long = { System.currentTimeMillis() }
 ) {
 
+    @Volatile private var activeSessionAdminId: String? = null
+    @Volatile private var activeSessionToken: String? = null
+    @Volatile private var activeSessionMac: String? = null
+    @Volatile private var activeSessionExpiresAt: Long = 0L
+
     init {
         migrateLegacyPreOtpCredentialsIfNeeded()
+        // Always purge any persisted admin session on startup so closing/reopening auto-logs out admins.
+        clearPersistedSessionFromPrefs()
     }
 
     private fun migrateLegacyPreOtpCredentialsIfNeeded() {
@@ -417,13 +424,22 @@ class AdminAuthManager(
     }
 
     /**
-     * Validates the cryptographic admin session token before granting or restoring admin privileges.
+     * Validates the cryptographic in-memory admin session token before granting admin privileges.
+     * Sessions are never persisted across app restarts so closing the app always auto-logs out.
      */
     fun getValidatedSessionAdminId(): String? {
-        val sessionAdminId = prefs.getString(KEY_SESSION_ADMIN_ID, null) ?: return null
-        val token = prefs.getString(KEY_SESSION_TOKEN, null) ?: return null
-        val macHex = prefs.getString(KEY_SESSION_MAC, null) ?: return null
-        val expiresAt = prefs.getLong(KEY_SESSION_EXPIRES_AT, 0L)
+        if (
+            prefs.contains(KEY_SESSION_ADMIN_ID) ||
+            prefs.contains(KEY_SESSION_TOKEN) ||
+            prefs.contains(KEY_SESSION_MAC)
+        ) {
+            clearSession()
+            return null
+        }
+        val sessionAdminId = activeSessionAdminId ?: return null
+        val token = activeSessionToken ?: return null
+        val macHex = activeSessionMac ?: return null
+        val expiresAt = activeSessionExpiresAt
 
         if (sessionAdminId !in getOrderedAdminIds()) return null
         if (!hasCredentials(sessionAdminId)) return null
@@ -438,6 +454,14 @@ class AdminAuthManager(
     }
 
     fun clearSession() {
+        activeSessionAdminId = null
+        activeSessionToken = null
+        activeSessionMac = null
+        activeSessionExpiresAt = 0L
+        clearPersistedSessionFromPrefs()
+    }
+
+    private fun clearPersistedSessionFromPrefs() {
         prefs.edit()
             .remove(KEY_SESSION_ADMIN_ID)
             .remove(KEY_SESSION_TOKEN)
@@ -518,12 +542,11 @@ class AdminAuthManager(
         val secret = getOrCreateDeviceSessionKey()
         val macHex = computeSessionMac(secret, adminId, token, expiresAt)
 
-        prefs.edit()
-            .putString(KEY_SESSION_ADMIN_ID, adminId)
-            .putString(KEY_SESSION_TOKEN, token)
-            .putString(KEY_SESSION_MAC, macHex)
-            .putLong(KEY_SESSION_EXPIRES_AT, expiresAt)
-            .apply()
+        activeSessionAdminId = adminId
+        activeSessionToken = token
+        activeSessionMac = macHex
+        activeSessionExpiresAt = expiresAt
+        clearPersistedSessionFromPrefs()
     }
 
     private fun getOrCreateDeviceSessionKey(): ByteArray {
@@ -672,7 +695,7 @@ class AdminAuthManager(
         private const val MAX_FAILED_ATTEMPTS = 5
         private const val LOCKOUT_DURATION_MILLIS = 60_000L
         private const val INVITE_TTL_MILLIS = 24L * 60L * 60L * 1000L
-        private const val SESSION_TTL_MILLIS = 7L * 24L * 60L * 60L * 1000L
+        private const val SESSION_TTL_MILLIS = 2L * 60L * 60L * 1000L
 
         private const val KEY_SESSION_ADMIN_ID = "admin_session_admin_id"
         private const val KEY_SESSION_TOKEN = "admin_session_token"

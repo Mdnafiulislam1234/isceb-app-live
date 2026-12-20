@@ -2,10 +2,13 @@ package com.example.ui.screens
 
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -22,10 +25,13 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.offset
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -71,15 +77,26 @@ fun SplashScreen(
         label = "splashScale"
     )
 
+    val infiniteTransition = rememberInfiniteTransition(label = "splashGoldBar")
+    val barProgress by infiniteTransition.animateFloat(
+        initialValue = 0f,
+        targetValue = 1f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(durationMillis = 750, easing = FastOutSlowInEasing),
+            repeatMode = RepeatMode.Reverse
+        ),
+        label = "splashBarBounce"
+    )
+
     LaunchedEffect(Unit) {
         startAnimation = true
-        delay(650)
+        delay(4000)
         minimumWaitElapsed = true
     }
 
     // Hard fail-safe: guarantee SplashScreen NEVER hangs even on slow devices
     LaunchedEffect(Unit) {
-        delay(1500)
+        delay(4500)
         onDismiss()
     }
 
@@ -166,14 +183,33 @@ fun SplashScreen(
 
                     Spacer(modifier = Modifier.height(24.dp))
 
-                    // Minimal elegant loading indicator
-                    LinearProgressIndicator(
+                    // Continuous back-and-forth sweeping gold bar during 4-second splash
+                    BoxWithConstraints(
                         modifier = Modifier
-                            .width(140.dp)
-                            .height(3.dp),
-                        color = GoldMetallic,
-                        trackColor = Color(0xFFE2E8F0)
-                    )
+                            .width(164.dp)
+                            .height(4.dp)
+                            .clip(CircleShape)
+                            .background(Color(0xFFE2E8F0))
+                    ) {
+                        val segmentWidth = maxWidth * 0.36f
+                        val travelDistance = maxWidth - segmentWidth
+                        Box(
+                            modifier = Modifier
+                                .offset(x = travelDistance * barProgress)
+                                .width(segmentWidth)
+                                .height(4.dp)
+                                .clip(CircleShape)
+                                .background(
+                                    Brush.horizontalGradient(
+                                        listOf(
+                                            Color(0xFFC99E2C),
+                                            GoldMetallic,
+                                            Color(0xFFE5C158)
+                                        )
+                                    )
+                                )
+                        )
+                    }
                 }
             }
 

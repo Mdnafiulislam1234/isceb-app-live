@@ -76,6 +76,7 @@ import com.example.model.AdminCompletionSettings
 import com.example.model.CourseModule
 import com.example.model.CurriculumPublishManifest
 import com.example.ui.theme.DangerRed
+import com.example.ui.theme.DevRoyalTealLight
 import com.example.ui.theme.GoldDark
 import com.example.ui.theme.GoldMetallic
 import com.example.ui.theme.GoldSoft
@@ -277,7 +278,7 @@ fun AdminSettingsDialog(
                                     .fillMaxWidth()
                                     .clip(RoundedCornerShape(8.dp))
                                     .background(Color(0xFF0F2338))
-                                    .border(1.dp, GoldMetallic.copy(alpha = 0.5f), RoundedCornerShape(8.dp))
+                                    .border(1.5.dp, DevRoyalTealLight, RoundedCornerShape(8.dp))
                                     .padding(8.dp),
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
@@ -286,7 +287,7 @@ fun AdminSettingsDialog(
                                         .size(38.dp)
                                         .clip(CircleShape)
                                         .background(Color.White)
-                                        .border(1.5.dp, GoldMetallic, CircleShape),
+                                        .border(2.dp, DevRoyalTealLight, CircleShape),
                                     contentAlignment = Alignment.Center
                                 ) {
                                     Image(
@@ -307,7 +308,7 @@ fun AdminSettingsDialog(
                                     )
                                     Text(
                                         text = "Developer of ISCEB App",
-                                        color = GoldSoft,
+                                        color = DevRoyalTealLight,
                                         fontSize = 10.sp,
                                         fontWeight = FontWeight.SemiBold
                                     )

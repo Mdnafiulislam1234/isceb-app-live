@@ -80,6 +80,8 @@ import com.example.ui.components.HeroSection
 import com.example.ui.components.IscebWorkspaceCard
 import com.example.ui.components.ModuleCard
 import com.example.ui.theme.BgLight
+import com.example.ui.theme.DevRoyalTeal
+import com.example.ui.theme.DevRoyalTealBg
 import com.example.ui.theme.GoldDark
 import com.example.ui.theme.GoldMetallic
 import com.example.ui.theme.GoldSoft
@@ -513,8 +515,8 @@ fun HomeScreen(
                         Surface(
                             onClick = onOpenDeveloperProfile,
                             shape = RoundedCornerShape(10.dp),
-                            color = Color(0xFFF8FAFC),
-                            border = androidx.compose.foundation.BorderStroke(1.dp, Color(0xFFD6E2F0)),
+                            color = DevRoyalTealBg,
+                            border = androidx.compose.foundation.BorderStroke(1.5.dp, DevRoyalTeal),
                             modifier = Modifier.weight(1f).testTag("btn_home_developer_profile")
                         ) {
                             Column(
@@ -525,7 +527,7 @@ fun HomeScreen(
                                     modifier = Modifier
                                         .size(38.dp)
                                         .clip(CircleShape)
-                                        .border(1.5.dp, GoldMetallic, CircleShape)
+                                        .border(2.dp, DevRoyalTeal, CircleShape)
                                 ) {
                                     if (devFile != null) {
                                         AsyncImage(
@@ -549,7 +551,7 @@ fun HomeScreen(
                                 Text(
                                     text = "App Developer",
                                     fontWeight = FontWeight.Bold,
-                                    color = GoldDark,
+                                    color = DevRoyalTeal,
                                     fontSize = 10.sp,
                                     maxLines = 1
                                 )

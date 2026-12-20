@@ -739,6 +739,25 @@ async function rehydrateVerifiedAdminSession() {
   return adminSessionRehydratePromise;
 }
 
+const ADMIN_BACKGROUND_AUTO_LOGOUT_MS = 60 * 1000;
+let adminHiddenAtMs = 0;
+
+function autoLogoutAdminOnExit(toastMessage = "") {
+  adminHiddenAtMs = 0;
+  const hadActiveAdmin = Boolean(verifiedAdminSessionId);
+  desktopAdminAuth.clearSession();
+  verifiedAdminSessionId = null;
+  lastIssuedSecretNotice = "";
+  if (hadActiveAdmin) {
+    desktopAdminAuthMode = "login";
+    resetDesktopAdminOtpState(selectedLoginAdminId);
+    render();
+    if (toastMessage) {
+      showToast(toastMessage);
+    }
+  }
+}
+
 function inferMediaMimeType(media) {
   if (media?.mimeType) return media.mimeType;
   const name = String(media?.fileName || "").toLowerCase();
@@ -2766,7 +2785,7 @@ function renderDashboard() {
           <button type="button" class="btn btn-outline btn-sm" data-nav="directory">View Directory</button>
         </div>
         <div style="display: grid; gap: 10px; min-width: 0;">
-          <div style="display: flex; align-items: center; gap: 12px; padding: 8px; border: 1px solid var(--border); border-radius: 10px; min-width: 0;">
+          <div style="display: flex; align-items: center; gap: 12px; padding: 8px; border: 1.5px solid var(--gold); border-radius: 10px; background: #FFFDF7; min-width: 0;">
             <img src="./admin-amirul.webp" alt="Md. Amirul Islam" class="portrait-avatar" style="width: 52px; height: 52px; object-fit: cover; object-position: center 20%; border: 2px solid var(--gold);" />
             <div style="min-width: 0; flex: 1;">
               <div style="font-weight: 800; color: var(--navy); font-size: 13.5px;">${escapeHtml(state.founderProfile.name)}</div>
@@ -2774,11 +2793,11 @@ function renderDashboard() {
               <div style="font-size: 11.5px; color: var(--muted);">${escapeHtml(state.founderProfile.professionalIdentity)}</div>
             </div>
           </div>
-          <div style="display: flex; align-items: center; gap: 12px; padding: 8px; border: 1px solid var(--border); border-radius: 10px; cursor: pointer; min-width: 0;" data-action="view-member" data-member-id="member-developer-nafiul">
-            <img src="./admin-nafiul.webp" alt="Md. Nafiul Islam Nahin" class="portrait-avatar" style="width: 52px; height: 52px; object-fit: cover; object-position: center 20%; border: 2px solid var(--navy);" />
+          <div style="display: flex; align-items: center; gap: 12px; padding: 8px; border: 1.5px solid var(--dev-royal); border-radius: 10px; background: var(--dev-royal-bg); cursor: pointer; min-width: 0;" data-action="view-member" data-member-id="member-developer-nafiul">
+            <img src="./admin-nafiul.webp" alt="Md. Nafiul Islam Nahin" class="portrait-avatar" style="width: 52px; height: 52px; object-fit: cover; object-position: center 20%; border: 2.5px solid var(--dev-royal);" />
             <div style="min-width: 0; flex: 1;">
               <div style="font-weight: 800; color: var(--navy); font-size: 13.5px;">${escapeHtml(state.developerProfile.name)}</div>
-              <div style="font-size: 12px; color: var(--navy-soft); font-weight: 700;">${escapeHtml(state.developerProfile.designation)}</div>
+              <div style="font-size: 12px; color: var(--dev-royal); font-weight: 700;">${escapeHtml(state.developerProfile.designation)}</div>
               <div style="font-size: 11px; color: var(--muted); line-height: 1.35;">${escapeHtml(state.developerProfile.headline || state.developerProfile.contactEmail)}</div>
             </div>
           </div>
@@ -5598,11 +5617,11 @@ function renderAdmin() {
                 const photo = adm.adminId === ADMIN_AMIRUL_ID ? "./admin-amirul.webp" : "./admin-nafiul.webp";
                 const maskedHint = officialAdminPhoneMaskedHint(adm.adminId) || adm.mobileNumber || officialAdminPhoneDisplay(adm.adminId);
                 return `
-                  <div class="list-item ${isSelected ? "selected" : ""}" data-action="select-login-admin" data-admin-id="${escapeHtml(adm.adminId)}" style="display: flex; align-items: center; gap: 12px; margin-bottom: 0;">
-                    <img src="${photo}" alt="${escapeHtml(adm.fullName)}" class="portrait-avatar" style="width: 56px; height: 56px; border: 2px solid ${idx === 0 ? "var(--gold)" : "var(--navy)"};" />
+                  <div class="list-item ${isSelected ? "selected" : ""}" data-action="select-login-admin" data-admin-id="${escapeHtml(adm.adminId)}" style="display: flex; align-items: center; gap: 12px; margin-bottom: 0; border: 1.5px solid ${idx === 0 ? "var(--gold)" : "var(--dev-royal)"}; background: ${idx === 0 ? "#FFFDF7" : "var(--dev-royal-bg)"};">
+                    <img src="${photo}" alt="${escapeHtml(adm.fullName)}" class="portrait-avatar" style="width: 56px; height: 56px; border: 2.5px solid ${idx === 0 ? "var(--gold)" : "var(--dev-royal)"};" />
                     <div style="flex: 1;">
                       <div style="font-weight: 800; color: var(--navy); font-size: 14px;">${idx + 1}. ${escapeHtml(adm.fullName)}</div>
-                      <div style="font-size: 12px; font-weight: 700; color: var(--gold-dark);">${escapeHtml(adm.designation)}</div>
+                      <div style="font-size: 12px; font-weight: 700; color: ${idx === 0 ? "var(--gold-dark)" : "var(--dev-royal)"};">${escapeHtml(adm.designation)}</div>
                       <div style="font-size: 11.5px; color: var(--muted);">${escapeHtml(adm.subRole)}</div>
                       <div style="font-size: 11px; font-weight: 700; color: var(--navy); margin-top: 2px;">Registered SMS: ${escapeHtml(maskedHint)}</div>
                     </div>
@@ -5742,19 +5761,19 @@ function renderAdmin() {
         <button type="button" class="btn btn-danger btn-sm" data-action="admin-logout">Sign Out Admin</button>
       </div>
       <div id="desktopAdminLeadershipHierarchy" style="display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px;">
-        <div style="display: flex; align-items: center; gap: 12px; padding: 10px; border: 1px solid var(--gold); border-radius: 12px; background: #FFFDF7;">
-          <img src="./admin-amirul.webp" alt="Md. Amirul Islam" class="portrait-avatar" style="width: 56px; height: 56px; border: 2px solid var(--gold);" />
+        <div style="display: flex; align-items: center; gap: 12px; padding: 10px; border: 1.5px solid var(--gold); border-radius: 12px; background: #FFFDF7;">
+          <img src="./admin-amirul.webp" alt="Md. Amirul Islam" class="portrait-avatar" style="width: 56px; height: 56px; border: 2.5px solid var(--gold);" />
           <div>
             <div style="font-weight: 800; color: var(--navy); font-size: 14px;">1. ${escapeHtml(state.founderProfile.name)}</div>
             <div style="font-size: 12px; font-weight: 700; color: var(--gold-dark);">${escapeHtml(state.founderProfile.designation)} • ${escapeHtml(state.founderProfile.additionalRole)}</div>
             <div style="font-size: 11.5px; color: var(--muted);">${escapeHtml(state.founderProfile.professionalIdentity)}</div>
           </div>
         </div>
-        <div style="display: flex; align-items: center; gap: 12px; padding: 10px; border: 1px solid var(--border); border-radius: 12px; background: #fff;">
-          <img src="./admin-nafiul.webp" alt="Md. Nafiul Islam Nahin" class="portrait-avatar" style="width: 56px; height: 56px; border: 2px solid var(--navy);" />
+        <div style="display: flex; align-items: center; gap: 12px; padding: 10px; border: 1.5px solid var(--dev-royal); border-radius: 12px; background: var(--dev-royal-bg);">
+          <img src="./admin-nafiul.webp" alt="Md. Nafiul Islam Nahin" class="portrait-avatar" style="width: 56px; height: 56px; border: 2.5px solid var(--dev-royal);" />
           <div>
             <div style="font-weight: 800; color: var(--navy); font-size: 14px;">2. ${escapeHtml(state.developerProfile.name)}</div>
-            <div style="font-size: 12px; font-weight: 700; color: var(--navy-soft);">${escapeHtml(state.developerProfile.designation)}</div>
+            <div style="font-size: 12px; font-weight: 700; color: var(--dev-royal);">${escapeHtml(state.developerProfile.designation)}</div>
             <div style="font-size: 11.5px; color: var(--muted);">${escapeHtml(state.developerProfile.contactEmail)}</div>
           </div>
         </div>
@@ -6693,14 +6712,34 @@ function setupListeners() {
   ["pointerdown", "touchstart", "keydown", "scroll", "wheel"].forEach((evt) => {
     window.addEventListener(evt, noteStudentInteraction, { passive: true });
   });
+  window.addEventListener("pagehide", () => {
+    autoLogoutAdminOnExit();
+  });
+  window.addEventListener("pageshow", (event) => {
+    if (event.persisted) {
+      autoLogoutAdminOnExit("Admin session ended automatically on return.");
+    }
+  });
   document.addEventListener("visibilitychange", () => {
     if (document.hidden) {
+      if (verifiedAdminSessionId && !isUploadingAdminMedia) {
+        adminHiddenAtMs = Date.now();
+      }
       if (activeNewTabMediaSession) {
         activeNewTabMediaSession.didLeaveTab = true;
       }
       return;
     }
     if (!document.hidden) {
+      if (
+        verifiedAdminSessionId &&
+        adminHiddenAtMs > 0 &&
+        !isUploadingAdminMedia &&
+        Date.now() - adminHiddenAtMs >= ADMIN_BACKGROUND_AUTO_LOGOUT_MS
+      ) {
+        autoLogoutAdminOnExit("Admin Panel auto-logged out for security.");
+      }
+      adminHiddenAtMs = 0;
       noteStudentInteraction();
       if (typeof activeMediaEngagementFlushFn === "function") {
         activeMediaEngagementFlushFn(true);

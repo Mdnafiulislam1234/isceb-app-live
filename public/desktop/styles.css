@@ -6,6 +6,8 @@
   --gold: #D4AF37;
   --gold-dark: #A67C00;
   --gold-soft: #F4E2A3;
+  --dev-royal: #0F766E;
+  --dev-royal-bg: #F0FDFA;
   --bg: #F3F6FA;
   --surface: #FFFFFF;
   --surface-muted: #F8FAFC;
@@ -107,11 +109,11 @@ button, input, select, textarea {
   position: absolute;
   top: 0;
   bottom: 0;
-  left: -40%;
-  width: 46%;
+  left: 0;
+  width: 36%;
   border-radius: 999px;
   background: linear-gradient(90deg, #C99E2C, #D4AF37, #E5C158);
-  animation: iscebSplashBarSweep 1.15s cubic-bezier(0.4, 0, 0.2, 1) infinite;
+  animation: iscebSplashBarSweep 1.2s ease-in-out infinite;
 }
 
 .splash-footer {
@@ -131,9 +133,9 @@ button, input, select, textarea {
 }
 
 @keyframes iscebSplashBarSweep {
-  0% { left: -45%; width: 32%; }
-  50% { left: 22%; width: 58%; }
-  100% { left: 105%; width: 32%; }
+  0% { left: 0%; width: 34%; }
+  50% { left: 66%; width: 34%; }
+  100% { left: 0%; width: 34%; }
 }
 
 .app-shell {

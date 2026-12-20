@@ -345,9 +345,21 @@ fun MainAppContent(viewModel: SupplyChainViewModel) {
     DisposableEffect(lifecycleOwner) {
         val observer = LifecycleEventObserver { _, event ->
             when (event) {
-                Lifecycle.Event.ON_RESUME -> viewModel.checkUpdatesOnLifecycleResume()
-                Lifecycle.Event.ON_PAUSE,
-                Lifecycle.Event.ON_STOP -> viewModel.pauseAllActiveStudySessions()
+                Lifecycle.Event.ON_RESUME -> {
+                    viewModel.checkUpdatesOnLifecycleResume()
+                    viewModel.onAppResumed()
+                }
+                Lifecycle.Event.ON_PAUSE -> viewModel.pauseAllActiveStudySessions()
+                Lifecycle.Event.ON_STOP -> {
+                    viewModel.pauseAllActiveStudySessions()
+                    viewModel.onAppBackgrounded()
+                }
+                Lifecycle.Event.ON_DESTROY -> {
+                    val hostActivity = context.findActivity()
+                    if (hostActivity != null && hostActivity.isFinishing && !hostActivity.isChangingConfigurations && viewModel.isAdminLoggedIn.value) {
+                        viewModel.logoutAdmin(message = "Admin Panel auto-logged out on exit.")
+                    }
+                }
                 else -> Unit
             }
         }

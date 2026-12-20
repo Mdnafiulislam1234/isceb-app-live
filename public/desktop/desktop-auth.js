@@ -14,7 +14,7 @@ const PBKDF2_ITERATIONS = 100000;
 const MAX_FAILED_ATTEMPTS = 5;
 const LOCKOUT_MS = 60 * 1000;
 const INVITE_TTL_MS = 24 * 60 * 60 * 1000;
-const SESSION_TTL_MS = 7 * 24 * 60 * 60 * 1000;
+const SESSION_TTL_MS = 2 * 60 * 60 * 1000; // Strictly in-memory max session lifetime; cleared on app/tab exit
 
 export function getStudentSwitcherUsers(users) {
   return (users || []).filter((u) => u && u.role === "STUDENT");
@@ -192,19 +192,47 @@ export function createDesktopAdminAuthStore({ storage = globalThis.localStorage,
     }
   } catch (_) {}
 
+  // Ephemeral in-memory admin session — never persisted to localStorage so closing/reopening always logs out.
+  let inMemorySession = null;
+
   function readStore() {
     try {
       const raw = storage?.getItem?.(DESKTOP_AUTH_STORAGE_KEY);
-      if (raw) return JSON.parse(raw);
+      if (raw) {
+        const parsed = JSON.parse(raw);
+        if (parsed && typeof parsed === "object") {
+          return {
+            pepper: parsed.pepper || "",
+            admins: parsed.admins && typeof parsed.admins === "object" ? parsed.admins : {},
+            session: null
+          };
+        }
+      }
     } catch (_) {}
     return { pepper: "", admins: {}, session: null };
   }
 
   function writeStore(data) {
     try {
-      storage?.setItem?.(DESKTOP_AUTH_STORAGE_KEY, JSON.stringify(data));
+      const sanitized = {
+        pepper: data?.pepper || "",
+        admins: data?.admins && typeof data.admins === "object" ? data.admins : {},
+        session: null
+      };
+      storage?.setItem?.(DESKTOP_AUTH_STORAGE_KEY, JSON.stringify(sanitized));
     } catch (_) {}
   }
+
+  // Immediately purge any previously persisted session left over from older versions.
+  try {
+    const rawCurrent = storage?.getItem?.(DESKTOP_AUTH_STORAGE_KEY);
+    if (rawCurrent) {
+      const parsed = JSON.parse(rawCurrent);
+      if (parsed && parsed.session) {
+        writeStore(parsed);
+      }
+    }
+  } catch (_) {}
 
   function ensureAdminRecord(store, adminId) {
     if (!store.admins[adminId]) {
@@ -264,13 +292,14 @@ export function createDesktopAdminAuthStore({ storage = globalThis.localStorage,
     const token = randomHex(32);
     const expiresAt = nowFn() + SESSION_TTL_MS;
     const macHex = await hmacSha256Hex(store.pepper, `${adminId}|${token}|${expiresAt}`);
-    store.session = { adminId, token, expiresAt, macHex };
+    inMemorySession = { adminId, token, expiresAt, macHex };
+    store.session = null;
     writeStore(store);
   }
 
   async function getValidatedSessionAdminId() {
     const store = readStore();
-    const s = store.session;
+    const s = inMemorySession;
     if (!s || !s.adminId || !s.token || !s.macHex || !store.pepper) return null;
     if (!ORDERED_ADMIN_IDS.includes(s.adminId) || !isAdminConfigured(s.adminId)) return null;
     if (Number(s.expiresAt || 0) <= nowFn()) {
@@ -282,6 +311,7 @@ export function createDesktopAdminAuthStore({ storage = globalThis.localStorage,
   }
 
   function clearSession() {
+    inMemorySession = null;
     const store = readStore();
     store.session = null;
     writeStore(store);

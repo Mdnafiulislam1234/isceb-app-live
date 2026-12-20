@@ -1328,3 +1328,43 @@ test("Desktop Web Portal supports free card-less Google admin verification and r
   assert.ok(!appJs.includes("Firebase SMS unavailable yet? Unlock First-Time Setup"));
   assert.ok(!appJs.includes("allow-admin-setup-fallback"));
 });
+
+test("Desktop Web Portal never persists admin sessions and auto-logouts on close, reopen, or background timeout", async () => {
+  const mem = new Map();
+  const storage = {
+    getItem: (k) => (mem.has(k) ? mem.get(k) : null),
+    setItem: (k, v) => mem.set(k, v),
+    removeItem: (k) => mem.delete(k)
+  };
+  const auth1 = createDesktopAdminAuthStore({ storage });
+  const res = await auth1.setupInitialPassword(ADMIN_NAFIUL_ID, "DevGuard!842", "DevGuard!842", "", "", "www.mdnafiulislam@gmail.com");
+  assert.equal(res.ok, true);
+  assert.equal(await auth1.getValidatedSessionAdminId(), ADMIN_NAFIUL_ID);
+
+  // Storage must NEVER persist the session token
+  const rawSaved = JSON.parse(storage.getItem(DESKTOP_AUTH_STORAGE_KEY));
+  assert.equal(rawSaved.session, null);
+
+  // Simulate closing and reopening the app/browser -> fresh store instance must be logged out automatically
+  const auth2 = createDesktopAdminAuthStore({ storage });
+  assert.equal(await auth2.getValidatedSessionAdminId(), null);
+
+  // Even if an older version left a persisted session in localStorage, startup must purge it immediately
+  mem.set(
+    DESKTOP_AUTH_STORAGE_KEY,
+    JSON.stringify({
+      ...rawSaved,
+      session: { adminId: ADMIN_NAFIUL_ID, token: "stale-tok", expiresAt: Date.now() + 999999, macHex: "stale" }
+    })
+  );
+  const auth3 = createDesktopAdminAuthStore({ storage });
+  assert.equal(await auth3.getValidatedSessionAdminId(), null);
+  assert.equal(JSON.parse(storage.getItem(DESKTOP_AUTH_STORAGE_KEY)).session, null);
+
+  const appJs = fs.readFileSync("./public/desktop/app.js", "utf8");
+  assert.ok(appJs.includes('window.addEventListener("pagehide"'));
+  assert.ok(appJs.includes('window.addEventListener("pageshow"'));
+  assert.ok(appJs.includes("ADMIN_BACKGROUND_AUTO_LOGOUT_MS"));
+  assert.ok(appJs.includes("autoLogoutAdminOnExit"));
+});
+

@@ -80,6 +80,8 @@ import com.example.model.CourseClass
 import com.example.model.CourseModule
 import com.example.model.MediaType
 import com.example.ui.theme.DangerRed
+import com.example.ui.theme.DevRoyalTeal
+import com.example.ui.theme.DevRoyalTealBg
 import com.example.ui.theme.GoldDark
 import com.example.ui.theme.GoldMetallic
 import com.example.ui.theme.GoldSoft
@@ -271,15 +273,18 @@ fun AdminLoginDialog(
                     val testTagName = if (isFounder) "card_select_admin_2" else "card_select_admin_1"
                     val isConfigured = admin.status == AdminAccountStatus.ACTIVE
 
+                    val accentColor = if (isFounder) GoldMetallic else DevRoyalTeal
+                    val cardTint = if (isFounder) Color(0xFFFFFDF7) else DevRoyalTealBg
+
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
                             .padding(bottom = 8.dp)
                             .clip(RoundedCornerShape(8.dp))
-                            .background(if (isSelected) Color(0xFFEFF6FF) else Color(0xFFF8FAFC))
+                            .background(if (isSelected) Color(0xFFEFF6FF) else cardTint)
                             .border(
-                                width = if (isSelected) 1.5.dp else 1.dp,
-                                color = if (isSelected) GoldMetallic else Color(0xFFE2E8F0),
+                                width = if (isSelected) 2.dp else 1.5.dp,
+                                color = accentColor,
                                 shape = RoundedCornerShape(8.dp)
                             )
                             .clickable {
@@ -303,7 +308,7 @@ fun AdminLoginDialog(
                                 .size(40.dp)
                                 .clip(CircleShape)
                                 .background(Color.White)
-                                .border(1.5.dp, GoldMetallic, CircleShape),
+                                .border(2.dp, accentColor, CircleShape),
                             contentAlignment = Alignment.Center
                         ) {
                             Image(
@@ -347,7 +352,7 @@ fun AdminLoginDialog(
                                     if (admin.additionalRole.isNotBlank()) append(" • ${admin.additionalRole}")
                                 },
                                 fontWeight = FontWeight.SemiBold,
-                                color = GoldDark,
+                                color = if (isFounder) GoldDark else DevRoyalTeal,
                                 fontSize = 10.sp
                             )
                             Text(

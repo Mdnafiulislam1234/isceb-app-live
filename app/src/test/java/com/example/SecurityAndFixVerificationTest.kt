@@ -604,5 +604,68 @@ class SecurityAndFixVerificationTest {
         composeTestRule.onNodeWithTag("badge_admin_otp_verified").performScrollTo().assertIsDisplayed()
         composeTestRule.onNodeWithTag("input_admin_new_password").performScrollTo().assertIsEnabled()
     }
-}
 
+    @Test
+    fun `free google verification unlocks admin setup password reset without card and rejects mismatched emails`() {
+        val prefs = context.getSharedPreferences("test_admin_auth_prefs", Context.MODE_PRIVATE)
+        val auth = AdminAuthManager(prefs)
+
+        assertEquals("amirul.islam@isceb.org", AdminAuthManager.officialEmail(AdminAuthManager.ADMIN_AMIRUL_ID))
+        assertEquals("www.mdnafiulislam@gmail.com", AdminAuthManager.officialEmail(AdminAuthManager.ADMIN_NAFIUL_ID))
+
+        // First admin sets up via verified official Google email (case-insensitive)
+        val setup1 = auth.setupInitialPassword(
+            adminId = AdminAuthManager.ADMIN_AMIRUL_ID,
+            newPassword = "BrbExecutive#91",
+            confirmPassword = "BrbExecutive#91",
+            verifiedGoogleEmail = "AMIRUL.ISLAM@isceb.org"
+        )
+        assertTrue(setup1 is AdminAuthResult.Authenticated)
+
+        // Second admin blocked when signed in with mismatched Google email
+        val badEmailSetup = auth.setupInitialPassword(
+            adminId = AdminAuthManager.ADMIN_NAFIUL_ID,
+            newPassword = "DevGuard!842",
+            confirmPassword = "DevGuard!842",
+            verifiedGoogleEmail = "student@gmail.com"
+        )
+        assertTrue(badEmailSetup is AdminAuthResult.Failure)
+
+        // Matching official Google email unlocks second admin setup directly without card/SMS or invite code
+        val okEmailSetup = auth.setupInitialPassword(
+            adminId = AdminAuthManager.ADMIN_NAFIUL_ID,
+            newPassword = "DevGuard!842",
+            confirmPassword = "DevGuard!842",
+            verifiedGoogleEmail = "www.mdnafiulislam@gmail.com"
+        )
+        assertTrue(okEmailSetup is AdminAuthResult.Authenticated)
+
+        // Dialog UI shows free Google verification button first, no insecure bypass, and unlocks Step 2 when email matches
+        val freshPrefs = context.getSharedPreferences("test_admin_auth_dialog_prefs", Context.MODE_PRIVATE).also {
+            it.edit().clear().commit()
+        }
+        val summaries = AdminAuthManager(freshPrefs).getAdminSummaries()
+        val googleEmailState = androidx.compose.runtime.mutableStateOf<String?>(null)
+        composeTestRule.setContent {
+            MyApplicationTheme {
+                AdminLoginDialog(
+                    adminSummaries = summaries,
+                    isAnyAdminConfigured = false,
+                    cloudAuthEmail = googleEmailState.value,
+                    onDismiss = {}
+                )
+            }
+        }
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("card_select_admin_1").performScrollTo().performClick()
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("btn_admin_verify_google").performScrollTo().assertIsDisplayed()
+        composeTestRule.onNodeWithText("Firebase SMS unavailable yet?", substring = true).assertDoesNotExist()
+        composeTestRule.onNodeWithTag("input_admin_new_password").performScrollTo().assertIsNotEnabled()
+
+        googleEmailState.value = "www.mdnafiulislam@gmail.com"
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("badge_admin_google_verified").performScrollTo().assertIsDisplayed()
+        composeTestRule.onNodeWithTag("input_admin_new_password").performScrollTo().assertIsEnabled()
+    }
+}

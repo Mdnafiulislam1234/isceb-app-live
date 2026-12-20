@@ -38,6 +38,7 @@ import {
   getOrderedAdmins,
   getStudentSwitcherUsers,
   normalizePhoneToE164,
+  officialAdminEmail,
   officialAdminPhoneDisplay,
   officialAdminPhoneE164,
   officialAdminPhoneMaskedHint,
@@ -1276,3 +1277,54 @@ test("Desktop Web Portal purges legacy pre-OTP Developer passwords and enforces 
   assert.ok(appJs.includes('data-action="send-admin-otp"') && appJs.includes('data-action="verify-admin-otp"'));
 });
 
+test("Desktop Web Portal supports free card-less Google admin verification and removes insecure fallback bypass", async () => {
+  assert.equal(officialAdminEmail(ADMIN_AMIRUL_ID), "amirul.islam@isceb.org");
+  assert.equal(officialAdminEmail(ADMIN_NAFIUL_ID), "www.mdnafiulislam@gmail.com");
+
+  const mem = new Map();
+  const storage = {
+    getItem: (k) => (mem.has(k) ? mem.get(k) : null),
+    setItem: (k, v) => mem.set(k, v),
+    removeItem: (k) => mem.delete(k)
+  };
+  const auth = createDesktopAdminAuthStore({ storage });
+
+  const setup1 = await auth.setupInitialPassword(
+    ADMIN_AMIRUL_ID,
+    "BrbExecutive#91",
+    "BrbExecutive#91",
+    "",
+    "",
+    "AMIRUL.ISLAM@isceb.org"
+  );
+  assert.equal(setup1.ok, true);
+
+  // Mismatched student Google email must be rejected when another admin is already configured
+  const badSetup2 = await auth.setupInitialPassword(
+    ADMIN_NAFIUL_ID,
+    "DevGuard!842",
+    "DevGuard!842",
+    "",
+    "",
+    "random.student@gmail.com"
+  );
+  assert.equal(badSetup2.ok, false);
+
+  // Matching official Google email authorizes setup directly without card/SMS or invite token
+  const okSetup2 = await auth.setupInitialPassword(
+    ADMIN_NAFIUL_ID,
+    "DevGuard!842",
+    "DevGuard!842",
+    "",
+    "",
+    "www.mdnafiulislam@gmail.com"
+  );
+  assert.equal(okSetup2.ok, true);
+
+  const appJs = fs.readFileSync("./public/desktop/app.js", "utf8");
+  assert.ok(appJs.includes('id="deskAdminGoogleVerifyCard"'));
+  assert.ok(appJs.includes('id="deskAdminVerifyGoogleBtn"'));
+  assert.ok(appJs.includes("FREE • NO CARD"));
+  assert.ok(!appJs.includes("Firebase SMS unavailable yet? Unlock First-Time Setup"));
+  assert.ok(!appJs.includes("allow-admin-setup-fallback"));
+});

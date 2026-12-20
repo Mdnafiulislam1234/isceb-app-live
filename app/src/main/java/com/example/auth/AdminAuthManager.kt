@@ -153,7 +153,8 @@ class AdminAuthManager(
         newPassword: String,
         confirmPassword: String,
         setupInviteToken: String = "",
-        verifiedPhoneNumber: String? = null
+        verifiedPhoneNumber: String? = null,
+        verifiedGoogleEmail: String? = null
     ): AdminAuthResult {
         if (adminId !in getOrderedAdminIds()) {
             return AdminAuthResult.Failure("Unknown administrator account.")
@@ -162,6 +163,7 @@ class AdminAuthManager(
             return AdminAuthResult.Failure("This administrator already has an active password configured.")
         }
         val expectedE164 = officialPhoneE164(adminId)
+        val expectedEmail = officialEmail(adminId)
         val phoneProvided = !verifiedPhoneNumber.isNullOrBlank()
         val phoneVerified = phoneProvided && normalizePhoneToE164(verifiedPhoneNumber) == expectedE164
         if (phoneProvided && !phoneVerified) {
@@ -169,11 +171,15 @@ class AdminAuthManager(
                 "SMS OTP phone verification did not match ${adminDisplayName(adminId)}'s official number (${officialPhoneDisplay(adminId)})."
             )
         }
-        if (isAnyAdminConfigured() && !phoneVerified) {
+        val googleProvided = !verifiedGoogleEmail.isNullOrBlank()
+        val googleVerified = googleProvided &&
+            expectedEmail.isNotBlank() &&
+            verifiedGoogleEmail.trim().equals(expectedEmail, ignoreCase = true)
+        if (isAnyAdminConfigured() && !phoneVerified && !googleVerified) {
             val trimmedInvite = setupInviteToken.trim()
             if (trimmedInvite.isBlank()) {
                 return AdminAuthResult.Failure(
-                    "Verify ${officialPhoneDisplay(adminId)} via SMS OTP or enter a single-use setup invite code."
+                    "Verify with Google ($expectedEmail), SMS OTP (${officialPhoneDisplay(adminId)}), or enter a single-use setup invite code."
                 )
             }
             val expectedHash = prefs.getString(keyInviteHash(adminId), null)
@@ -181,7 +187,7 @@ class AdminAuthManager(
             val expiresAt = prefs.getLong(keyInviteExpires(adminId), 0L)
             if (expectedHash.isNullOrBlank() || saltHex.isNullOrBlank() || expiresAt <= timeProvider()) {
                 clearInvite(adminId)
-                return AdminAuthResult.Failure("Setup invite token is missing or expired. Generate a fresh invite from an active admin or verify via SMS OTP.")
+                return AdminAuthResult.Failure("Setup invite token is missing or expired. Generate a fresh invite from an active admin or verify via Google / SMS OTP.")
             }
             if (!verifySecret(trimmedInvite, saltHex, expectedHash)) {
                 return AdminAuthResult.Failure("Invalid single-use setup invite code.")
@@ -677,6 +683,12 @@ class AdminAuthManager(
         private const val CURRENT_CREDENTIAL_EPOCH = 2
 
         private val secureRandom = SecureRandom()
+
+        fun officialEmail(adminId: String): String = when (adminId) {
+            ADMIN_AMIRUL_ID -> "amirul.islam@isceb.org"
+            ADMIN_NAFIUL_ID -> "www.mdnafiulislam@gmail.com"
+            else -> ""
+        }
 
         fun officialPhoneDisplay(adminId: String): String = when (adminId) {
             ADMIN_AMIRUL_ID -> "01715-282905"

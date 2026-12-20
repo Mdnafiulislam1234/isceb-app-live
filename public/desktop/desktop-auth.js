@@ -147,7 +147,7 @@ function adminDisplayName(adminId) {
   return "Administrator";
 }
 
-function officialAdminEmail(adminId) {
+export function officialAdminEmail(adminId) {
   if (adminId === ADMIN_AMIRUL_ID) return "amirul.islam@isceb.org";
   if (adminId === ADMIN_NAFIUL_ID) return "www.mdnafiulislam@gmail.com";
   return "";
@@ -287,7 +287,14 @@ export function createDesktopAdminAuthStore({ storage = globalThis.localStorage,
     writeStore(store);
   }
 
-  async function setupInitialPassword(adminId, newPassword, confirmPassword, inviteToken = "", verifiedPhoneNumber = "") {
+  async function setupInitialPassword(
+    adminId,
+    newPassword,
+    confirmPassword,
+    inviteToken = "",
+    verifiedPhoneNumber = "",
+    verifiedGoogleEmail = ""
+  ) {
     if (!ORDERED_ADMIN_IDS.includes(adminId)) {
       return { ok: false, error: "Unknown administrator account." };
     }
@@ -298,6 +305,7 @@ export function createDesktopAdminAuthStore({ storage = globalThis.localStorage,
     const rec = ensureAdminRecord(store, adminId);
 
     const expectedE164 = officialAdminPhoneE164(adminId);
+    const expectedEmail = officialAdminEmail(adminId);
     const phoneProvided = Boolean(String(verifiedPhoneNumber || "").trim());
     const phoneVerified = phoneProvided && normalizePhoneToE164(verifiedPhoneNumber) === expectedE164;
     if (phoneProvided && !phoneVerified) {
@@ -306,13 +314,17 @@ export function createDesktopAdminAuthStore({ storage = globalThis.localStorage,
         error: `SMS OTP phone mismatch: only ${officialAdminPhoneDisplay(adminId)} is authorized for ${adminDisplayName(adminId)}.`
       };
     }
+    const googleVerified =
+      Boolean(String(verifiedGoogleEmail || "").trim()) &&
+      Boolean(expectedEmail) &&
+      String(verifiedGoogleEmail).trim().toLowerCase() === expectedEmail.toLowerCase();
 
-    if (isAnyAdminConfigured() && !phoneVerified) {
+    if (isAnyAdminConfigured() && !phoneVerified && !googleVerified) {
       const trimmedInvite = String(inviteToken || "").trim();
       if (!trimmedInvite) {
         return {
           ok: false,
-          error: `Verify ${officialAdminPhoneDisplay(adminId)} via SMS OTP or enter a single-use setup invite code.`
+          error: `Verify with Google (${expectedEmail}), SMS OTP (${officialAdminPhoneDisplay(adminId)}), or enter a single-use setup invite code.`
         };
       }
       if (!rec.inviteHashHex || !rec.inviteSaltHex || Number(rec.inviteExpiresAt || 0) <= nowFn()) {
@@ -320,7 +332,7 @@ export function createDesktopAdminAuthStore({ storage = globalThis.localStorage,
         rec.inviteSaltHex = "";
         rec.inviteExpiresAt = 0;
         writeStore(store);
-        return { ok: false, error: "Setup invite token is missing or expired. Ask an active admin to generate one or verify via SMS OTP." };
+        return { ok: false, error: "Setup invite token is missing or expired. Ask an active admin to generate one or verify via Google / SMS OTP." };
       }
       const computedInvite = await pbkdf2Hex(trimmedInvite, rec.inviteSaltHex);
       if (!constantTimeEqualHex(computedInvite, rec.inviteHashHex)) {

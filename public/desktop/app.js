@@ -35,6 +35,7 @@ import {
   createDesktopAdminAuthStore,
   getStudentSwitcherUsers,
   normalizePhoneToE164,
+  officialAdminEmail,
   officialAdminPhoneDisplay,
   officialAdminPhoneE164,
   officialAdminPhoneMaskedHint
@@ -2291,6 +2292,13 @@ async function signInWithGoogleCloud() {
   try {
     const cred = await fb.authMod.signInWithPopup(fb.auth, provider);
     cloudUser = cred.user;
+    if (state.activeView === "admin") {
+      showToast(`Google verified as ${cred.user.email}`);
+      updateChromeBadges();
+      render();
+      await syncFromCloudFirestore(true).catch(() => {});
+      return;
+    }
     if (isGuestUser() && cred.user?.email) {
       registerOrSignInCustomStudent({
         fullName: cred.user.displayName || cred.user.email.split("@")[0],
@@ -5441,6 +5449,35 @@ async function verifyDesktopAdminPhoneOtp(adminId) {
   render();
 }
 
+function renderDesktopAdminGoogleVerifyCardHtml(chosenSummary, cloudEmailMatches) {
+  const expectedEmail = officialAdminEmail(chosenSummary.adminId);
+  const connectedEmail = String(cloudUser?.email || "").trim();
+
+  return `
+    <div id="deskAdminGoogleVerifyCard" style="padding: 12px; border-radius: 10px; border: 1px solid ${cloudEmailMatches ? "#86EFAC" : "#F59E0B"}; background: ${cloudEmailMatches ? "#ECFDF5" : "#FFFBEB"}; display: grid; gap: 8px;">
+      <div style="display: flex; justify-content: space-between; align-items: center; gap: 8px; flex-wrap: wrap;">
+        <span style="font-size: 12px; font-weight: 800; color: var(--navy);">Step 1: Free Google Verification</span>
+        <span class="badge ${cloudEmailMatches ? "badge-ok" : "badge-gold"}">${cloudEmailMatches ? "VERIFIED" : "FREE • NO CARD"}</span>
+      </div>
+      <div style="font-size: 11.5px; color: #334155;">
+        Official account: <strong>${escapeHtml(expectedEmail)}</strong>
+      </div>
+      ${
+        cloudEmailMatches
+          ? `<div style="font-size: 12px; font-weight: 700; color: #166534;">✓ Verified via Google (${escapeHtml(connectedEmail)}). Set your new password below.</div>`
+          : `${
+              connectedEmail
+                ? `<div style="font-size: 11px; font-weight: 700; color: #B45309;">Currently signed in as ${escapeHtml(connectedEmail)}. Switch to ${escapeHtml(expectedEmail)} to unlock.</div>`
+                : ""
+            }
+            <button type="button" id="deskAdminVerifyGoogleBtn" class="btn btn-primary" data-action="trigger-google-auth">
+              ${connectedEmail ? "Switch Google Account to Verify" : "Verify via Official Google Account (Free)"}
+            </button>`
+      }
+    </div>
+  `;
+}
+
 function renderDesktopAdminOtpCardHtml(chosenSummary) {
   const adminId = chosenSummary.adminId;
   const officialDisplay = chosenSummary.mobileNumber || officialAdminPhoneDisplay(adminId);
@@ -5453,14 +5490,14 @@ function renderDesktopAdminOtpCardHtml(chosenSummary) {
 
   return `
     <div style="padding: 12px; border-radius: 10px; border: 1px solid ${isVerified ? "#86EFAC" : "#BFDBFE"}; background: ${isVerified ? "#ECFDF5" : "#F0F7FF"}; display: grid; gap: 8px;">
-      <div style="display: flex; justify-content: space-between; align-items: center; gap: 8px;">
-        <span style="font-size: 12px; font-weight: 800; color: var(--navy);">Step 1: Official Mobile Verification (SMS OTP)</span>
-        <span class="badge ${isVerified ? "badge-ok" : "badge-navy"}">${isVerified ? "VERIFIED" : "OTP LOCK"}</span>
+      <div style="display: flex; justify-content: space-between; align-items: center; gap: 8px; flex-wrap: wrap;">
+        <span style="font-size: 12px; font-weight: 800; color: var(--navy);">Optional: Official Mobile SMS OTP</span>
+        <span class="badge ${isVerified ? "badge-ok" : "badge-navy"}">${isVerified ? "VERIFIED" : "BLAZE SMS"}</span>
       </div>
       <div style="padding: 8px 10px; border-radius: 8px; background: #FFFFFF; border: 1px solid #CBD5E1;">
         <div id="deskAdminFixedPhoneHint" style="font-family: monospace; font-weight: 800; color: var(--navy); font-size: 13px;">Assigned Official Number: ${escapeHtml(officialMasked)}</div>
         <div style="font-size: 11px; color: var(--muted); margin-top: 3px;">
-          Enter ${escapeHtml(chosenSummary.fullName)}'s exact registered mobile number below — OTP can only be sent to that official number.
+          Enter ${escapeHtml(chosenSummary.fullName)}'s exact registered mobile number below — OTP can only be sent to that official number (requires Firebase Blaze SMS).
         </div>
       </div>
       <label style="font-size: 12px; font-weight: 700;">Enter Official Mobile Number
@@ -5481,7 +5518,7 @@ function renderDesktopAdminOtpCardHtml(chosenSummary) {
           : `<button
               type="button"
               id="deskSendAdminOtpBtn"
-              class="btn btn-primary"
+              class="btn btn-outline"
               data-action="send-admin-otp"
               ${adminOtpState.isSending || cooldown > 0 ? "disabled" : ""}
             >
@@ -5536,14 +5573,15 @@ function renderAdmin() {
       Boolean(adminOtpState.verifiedPhoneE164) &&
       adminOtpState.verifiedPhoneE164 === (chosenSummary.e164Phone || officialAdminPhoneE164(chosenSummary.adminId));
     const chosenMaskedPhone = officialAdminPhoneMaskedHint(chosenSummary.adminId) || chosenSummary.mobileNumber || officialAdminPhoneDisplay(chosenSummary.adminId);
+    const chosenEmail = officialAdminEmail(chosenSummary.adminId);
     const cloudEmailMatches = Boolean(
       cloudUser?.emailVerified &&
         cloudUser?.email &&
-        ((chosenSummary.adminId === ADMIN_AMIRUL_ID && cloudUser.email.toLowerCase() === "amirul.islam@isceb.org") ||
-          (chosenSummary.adminId === ADMIN_NAFIUL_ID && cloudUser.email.toLowerCase() === "www.mdnafiulislam@gmail.com"))
+        chosenEmail &&
+        cloudUser.email.toLowerCase() === chosenEmail.toLowerCase()
     );
-    const setupUnlocked = isPhoneVerified || (isSameOtpTarget && adminOtpState.allowSetupFallback);
-    const resetUnlocked = isPhoneVerified || cloudEmailMatches || (isSameOtpTarget && adminOtpState.showBackupReset);
+    const setupUnlocked = cloudEmailMatches || isPhoneVerified;
+    const resetUnlocked = cloudEmailMatches || isPhoneVerified || (isSameOtpTarget && adminOtpState.showBackupReset);
 
     return `
       <div class="two-col-grid">
@@ -5551,7 +5589,7 @@ function renderAdmin() {
           <span class="badge badge-navy">ISCEB Administrator Portal</span>
           <h2 style="margin: 8px 0 4px; color: var(--navy);">Select Administrator Account</h2>
           <p style="margin: 0 0 12px; color: var(--muted); font-size: 12.5px;">
-            Zero hardcoded passcodes. Each administrator enters their registered official mobile number, verifies Firebase SMS OTP, and sets a private PBKDF2 password.
+            Zero hardcoded passcodes. Verify your official Google account (Free • No Card) or official mobile SMS OTP to set your private PBKDF2 password.
           </p>
           <div id="desktopAdminOrderList" style="display: grid; gap: 10px;">
             ${summaries
@@ -5583,22 +5621,18 @@ function renderAdmin() {
 
         <div class="card">
           <span class="badge ${effectiveMode === "setup" ? "badge-gold" : "badge-navy"}">
-            ${effectiveMode === "setup" ? "First-Time Admin Password Setup" : effectiveMode === "reset" ? "SMS OTP Password Reset / Format" : "Administrator Sign In"}
+            ${effectiveMode === "setup" ? "First-Time Admin Password Setup" : effectiveMode === "reset" ? "Verified Password Reset / Format" : "Administrator Sign In"}
           </span>
           <h3 style="margin: 8px 0 10px; color: var(--navy);">${escapeHtml(chosenSummary.fullName)}</h3>
 
           ${
             effectiveMode === "setup"
               ? `<div style="display: grid; gap: 10px;">
-                  ${renderDesktopAdminOtpCardHtml(chosenSummary)}
-                  ${
-                    !needsInvite && !setupUnlocked && isSameOtpTarget && adminOtpState.errorMessage
-                      ? `<button type="button" class="btn btn-outline btn-sm" data-action="allow-admin-setup-fallback">Firebase SMS unavailable yet? Unlock First-Time Setup</button>`
-                      : ""
-                  }
+                  ${renderDesktopAdminGoogleVerifyCardHtml(chosenSummary, cloudEmailMatches)}
+                  ${!cloudEmailMatches ? renderDesktopAdminOtpCardHtml(chosenSummary) : ""}
                   <form id="desktopAdminSetupForm" style="display: grid; gap: 10px;">
                     ${
-                      needsInvite && !isPhoneVerified
+                      needsInvite && !cloudEmailMatches && !isPhoneVerified
                         ? `<label style="font-size: 12px; font-weight: 700;">Or Single-Use Co-Admin Invite Code
                             <input type="text" id="deskAdminInviteCode" class="input" placeholder="e.g. ABCD-EFGH-JKLM" autocomplete="off" />
                           </label>`
@@ -5608,7 +5642,7 @@ function renderAdmin() {
                       ${
                         setupUnlocked
                           ? "Step 2 Unlocked: Create an 8+ character private password with uppercase, lowercase, number, and symbol."
-                          : `Step 2 Locked: Enter your assigned number (${escapeHtml(chosenMaskedPhone)}) and verify SMS OTP above${needsInvite ? " (or enter co-admin invite code)" : ""} to set password.`
+                          : `Step 2 Locked: Verify via your official Google account (Free • No Card)${needsInvite ? ", co-admin invite code," : ""} or SMS OTP (${escapeHtml(chosenMaskedPhone)}) above to set password.`
                       }
                     </div>
                     <label style="font-size: 12px; font-weight: 700;">New Private Password
@@ -5622,13 +5656,14 @@ function renderAdmin() {
                 </div>`
               : effectiveMode === "reset"
                 ? `<div style="display: grid; gap: 10px;">
-                    ${renderDesktopAdminOtpCardHtml(chosenSummary)}
+                    ${renderDesktopAdminGoogleVerifyCardHtml(chosenSummary, cloudEmailMatches)}
+                    ${!cloudEmailMatches ? renderDesktopAdminOtpCardHtml(chosenSummary) : ""}
                     <form id="desktopAdminResetForm" style="display: grid; gap: 10px;">
                       <div style="font-size: 12px; font-weight: 700; padding: 8px 10px; border-radius: 8px; background: ${resetUnlocked ? "#ECFDF5" : "#F8FAFC"}; color: ${resetUnlocked ? "#166534" : "#475569"}; border: 1px solid ${resetUnlocked ? "#86EFAC" : "#E2E8F0"};">
                         ${
                           resetUnlocked
                             ? "Identity Confirmed: Set your new strong password below to reset & format your old password."
-                            : `Step 2 Locked: Enter your assigned number (${escapeHtml(chosenMaskedPhone)}) & verify SMS OTP above or open backup recovery below.`
+                            : `Step 2 Locked: Verify via Google (${escapeHtml(chosenEmail)}), SMS OTP (${escapeHtml(chosenMaskedPhone)}), or Recovery Key below.`
                         }
                       </div>
                       <label style="font-size: 12px; font-weight: 700;">New Password
@@ -5638,14 +5673,14 @@ function renderAdmin() {
                         <input type="password" id="deskResetConfirmPw" class="input" autocomplete="new-password" ${resetUnlocked ? "" : "disabled"} required />
                       </label>
                       ${
-                        !isPhoneVerified
+                        !isPhoneVerified && !cloudEmailMatches
                           ? `<div style="padding-top: 4px; border-top: 1px solid #E2E8F0; display: grid; gap: 8px;">
                               ${
-                                adminOtpState.showBackupReset || cloudEmailMatches
-                                  ? `<label style="font-size: 12px; font-weight: 700;">Backup One-Time Recovery Key${cloudEmailMatches ? ` (Optional — Google verified: ${escapeHtml(cloudUser.email)})` : ""}
+                                adminOtpState.showBackupReset
+                                  ? `<label style="font-size: 12px; font-weight: 700;">Backup One-Time Recovery Key
                                       <input type="text" id="deskResetRecoveryCode" class="input" placeholder="e.g. ABCD-EFGH-JKLM" autocomplete="off" />
                                     </label>`
-                                  : `<button type="button" class="btn btn-outline btn-sm" data-action="toggle-admin-backup-reset">Backup: Use Recovery Key or Google Email</button>`
+                                  : `<button type="button" class="btn btn-outline btn-sm" data-action="toggle-admin-backup-reset">Backup: Use One-Time Recovery Key</button>`
                               }
                             </div>`
                           : `<input type="hidden" id="deskResetRecoveryCode" value="" />`
@@ -7194,9 +7229,6 @@ function setupListeners() {
       sendDesktopAdminPhoneOtp(selectedLoginAdminId);
     } else if (action === "verify-admin-otp") {
       verifyDesktopAdminPhoneOtp(selectedLoginAdminId);
-    } else if (action === "allow-admin-setup-fallback") {
-      adminOtpState = { ...adminOtpState, targetAdminId: selectedLoginAdminId, allowSetupFallback: true };
-      render();
     } else if (action === "toggle-admin-backup-reset") {
       adminOtpState = { ...adminOtpState, targetAdminId: selectedLoginAdminId, showBackupReset: true };
       render();
@@ -7839,10 +7871,11 @@ function setupListeners() {
       const pw = document.getElementById("deskSetupPw").value;
       const confirmPw = document.getElementById("deskSetupConfirmPw").value;
       const invite = document.getElementById("deskAdminInviteCode")?.value || "";
+      const verifiedEmail = cloudUser?.emailVerified ? cloudUser.email : "";
       const verifiedOtpPhone =
         adminOtpState.targetAdminId === selectedLoginAdminId ? adminOtpState.verifiedPhoneE164 : "";
       desktopAdminAuth
-        .setupInitialPassword(selectedLoginAdminId, pw, confirmPw, invite, verifiedOtpPhone)
+        .setupInitialPassword(selectedLoginAdminId, pw, confirmPw, invite, verifiedOtpPhone, verifiedEmail)
         .then((res) => {
           if (res.ok) {
             verifiedAdminSessionId = res.adminId;

@@ -2254,7 +2254,8 @@ class SupplyChainViewModel(application: Application) : AndroidViewModel(applicat
             newPassword = newPassword,
             confirmPassword = confirmPassword,
             setupInviteToken = inviteToken,
-            verifiedPhoneNumber = verifiedPhone
+            verifiedPhoneNumber = verifiedPhone,
+            verifiedGoogleEmail = cloudAuthUser.value?.email
         )
         refreshAdminAuthState()
         when (result) {

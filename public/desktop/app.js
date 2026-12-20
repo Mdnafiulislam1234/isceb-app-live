@@ -4569,7 +4569,7 @@ function getMemberPhotoSrc(member) {
 
 function renderMemberAvatarHtml(member, sizePx = 68) {
   const src = getMemberPhotoSrc(member);
-  const ringColor = member?.id === "member-developer-nafiul" || member?.builtInPhotoKey === "nafiul" ? "var(--dev-royal)" : "var(--gold)";
+  const ringColor = "var(--gold)";
   if (src) {
     return `<img src="${escapeHtml(src)}" alt="${escapeHtml(member.fullName)}" class="portrait-avatar" style="width: ${sizePx}px; height: ${sizePx}px; flex-shrink: 0; object-fit: cover; object-position: center 20%; border: 2.5px solid ${ringColor}; background: var(--navy);" />`;
   }
@@ -4680,22 +4680,19 @@ function renderDirectory() {
       <div class="two-col-grid" style="gap: 14px;">
         ${sortedMembers
           .map((m) => {
-            const isDev = m.id === "member-developer-nafiul" || m.builtInPhotoKey === "nafiul";
             const isFounder = m.id === "member-founder-amirul" || m.builtInPhotoKey === "amirul";
-            const cardClass = isDev
-              ? "card member-directory-card is-developer"
-              : isFounder
-                ? "card member-directory-card is-founder"
-                : "card member-directory-card";
+            const cardClass = isFounder
+              ? "card member-directory-card is-founder"
+              : "card member-directory-card";
             return `
           <div class="${cardClass}">
             <div>
               <div style="display: flex; gap: 14px; align-items: center; margin-bottom: 10px;">
                 ${renderMemberAvatarHtml(m, 72)}
                 <div style="min-width: 0; flex: 1;">
-                  ${m.designation ? `<div style="display: flex; align-items: center; gap: 6px; flex-wrap: wrap; margin-bottom: 4px;"><span class="badge ${isDev ? "" : "badge-gold"}" ${isDev ? 'style="background: var(--dev-royal-bg); color: var(--navy); border: 1px solid var(--dev-royal);"' : ""}>${escapeHtml(m.designation)}</span></div>` : ""}
+                  ${m.designation ? `<div style="display: flex; align-items: center; gap: 6px; flex-wrap: wrap; margin-bottom: 4px;"><span class="badge badge-gold">${escapeHtml(m.designation)}</span></div>` : ""}
                   <h4 style="margin: 2px 0; color: var(--navy); font-size: 16px; line-height: 1.25;">${escapeHtml(m.fullName)}</h4>
-                  <div class="${isDev ? "dev-accent-text" : ""}" style="${isDev ? "font-size: 12px; margin-top: 2px;" : "font-size: 12px; font-weight: 700; color: var(--gold-dark); margin-top: 2px;"}">${escapeHtml(m.roleInIsceb || m.currentOrganization || "")}</div>
+                  <div style="font-size: 12px; font-weight: 700; color: var(--gold-dark); margin-top: 2px;">${escapeHtml(m.roleInIsceb || m.currentOrganization || "")}</div>
                 </div>
               </div>
               ${m.professionalIdentity ? `<div style="font-size: 12.5px; font-weight: 600; color: #1E293B; margin-bottom: 6px;">${escapeHtml(m.professionalIdentity)}</div>` : ""}

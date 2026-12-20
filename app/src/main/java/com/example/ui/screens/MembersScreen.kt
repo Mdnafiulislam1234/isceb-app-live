@@ -99,6 +99,7 @@ import com.example.ui.theme.GoldSoft
 import com.example.ui.theme.NavyDark
 import com.example.ui.theme.DevRoyalTeal
 import com.example.ui.theme.DevRoyalTealBg
+import com.example.ui.theme.DevRoyalTealText
 import com.example.ui.theme.NavyPrimary
 import com.example.ui.theme.NavySecondary
 import androidx.compose.ui.draw.drawBehind
@@ -488,7 +489,7 @@ fun DeveloperSummaryCard(
             Column(modifier = Modifier.weight(1f)) {
                 Text(
                     text = developerProfile.designation.uppercase(),
-                    color = DevRoyalTeal,
+                    color = DevRoyalTealText,
                     fontWeight = FontWeight.ExtraBold,
                     fontSize = 10.sp
                 )
@@ -537,28 +538,19 @@ private fun MemberDirectoryCard(
     onMoveDown: () -> Unit,
     modifier: Modifier = Modifier
 ) {
-    val isDeveloper = member.id == "member-developer-nafiul" || member.builtInPhotoKey == "nafiul"
     val isFounder = member.id == "member-founder-amirul" || member.builtInPhotoKey == "amirul"
     Card(
         modifier = modifier
             .clickable { onClick() }
             .testTag("card_member_${member.id}"),
         colors = CardDefaults.cardColors(
-            containerColor = when {
-                isDeveloper -> DevRoyalTealBg
-                isFounder -> Color(0xFFFFFDF7)
-                else -> Color.White
-            }
+            containerColor = if (isFounder) Color(0xFFFFFDF7) else Color.White
         ),
         shape = RoundedCornerShape(14.dp),
         elevation = CardDefaults.cardElevation(defaultElevation = 4.dp),
         border = androidx.compose.foundation.BorderStroke(
-            width = if (isDeveloper) 2.dp else 1.5.dp,
-            color = when {
-                isDeveloper -> DevRoyalTeal
-                isFounder -> GoldMetallic.copy(alpha = 0.72f)
-                else -> Color(0xFFC6D9EF)
-            }
+            width = 1.5.dp,
+            color = if (isFounder) GoldMetallic.copy(alpha = 0.72f) else Color(0xFFC6D9EF)
         )
     ) {
         Column(
@@ -576,7 +568,7 @@ private fun MemberDirectoryCard(
                     builtInPhotoKey = member.builtInPhotoKey,
                     fullName = member.fullName,
                     size = 56.dp,
-                    borderColor = if (isDeveloper) DevRoyalTeal else GoldMetallic
+                    borderColor = GoldMetallic
                 )
                 Spacer(modifier = Modifier.width(12.dp))
                 Column(modifier = Modifier.weight(1f)) {
@@ -594,7 +586,7 @@ private fun MemberDirectoryCard(
                     if (member.designation.isNotBlank()) {
                         Text(
                             text = member.designation,
-                            color = if (isDeveloper) DevRoyalTeal else GoldDark,
+                            color = GoldDark,
                             fontWeight = FontWeight.SemiBold,
                             fontSize = 11.5.sp,
                             maxLines = 1,
@@ -798,7 +790,7 @@ fun MemberDetailScreen(
                         builtInPhotoKey = member.builtInPhotoKey,
                         fullName = member.fullName,
                         size = 104.dp,
-                        borderColor = if (member.id == "member-developer-nafiul" || member.builtInPhotoKey == "nafiul") DevRoyalTeal else GoldMetallic
+                        borderColor = GoldMetallic
                     )
                     Spacer(modifier = Modifier.height(12.dp))
                     Text(

@@ -82,6 +82,7 @@ import com.example.ui.components.ModuleCard
 import com.example.ui.theme.BgLight
 import com.example.ui.theme.DevRoyalTeal
 import com.example.ui.theme.DevRoyalTealBg
+import com.example.ui.theme.DevRoyalTealText
 import com.example.ui.theme.GoldDark
 import com.example.ui.theme.GoldMetallic
 import com.example.ui.theme.GoldSoft
@@ -551,7 +552,7 @@ fun HomeScreen(
                                 Text(
                                     text = "App Developer",
                                     fontWeight = FontWeight.Bold,
-                                    color = DevRoyalTeal,
+                                    color = DevRoyalTealText,
                                     fontSize = 10.sp,
                                     maxLines = 1
                                 )

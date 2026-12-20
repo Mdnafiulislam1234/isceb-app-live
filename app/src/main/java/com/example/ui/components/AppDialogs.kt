@@ -82,6 +82,7 @@ import com.example.model.MediaType
 import com.example.ui.theme.DangerRed
 import com.example.ui.theme.DevRoyalTeal
 import com.example.ui.theme.DevRoyalTealBg
+import com.example.ui.theme.DevRoyalTealText
 import com.example.ui.theme.GoldDark
 import com.example.ui.theme.GoldMetallic
 import com.example.ui.theme.GoldSoft
@@ -351,7 +352,7 @@ fun AdminLoginDialog(
                                     if (admin.additionalRole.isNotBlank()) append(" • ${admin.additionalRole}")
                                 },
                                 fontWeight = FontWeight.SemiBold,
-                                color = if (isFounder) GoldDark else DevRoyalTeal,
+                                color = if (isFounder) GoldDark else DevRoyalTealText,
                                 fontSize = 10.sp
                             )
                             Text(

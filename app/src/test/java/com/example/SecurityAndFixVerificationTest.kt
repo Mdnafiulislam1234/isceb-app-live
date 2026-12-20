@@ -588,8 +588,10 @@ class SecurityAndFixVerificationTest {
         composeTestRule.onNodeWithTag("input_admin_passcode").performScrollTo().assertIsDisplayed()
         composeTestRule.onNodeWithTag("input_admin_new_password").assertDoesNotExist()
 
-        // Explicitly entering setup when confirmed unclaimed displays masked hint 017**-***905 and locked password input
+        // Explicitly entering setup when confirmed unclaimed shows collapsed optional SMS OTP toggle; expanding displays masked hint 017**-***905 and locked password input
         composeTestRule.onNodeWithTag("btn_admin_open_setup").performScrollTo().performClick()
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("btn_toggle_sms_otp").performScrollTo().performClick()
         composeTestRule.waitForIdle()
 
         composeTestRule.onNodeWithTag("text_admin_fixed_phone")
@@ -602,11 +604,13 @@ class SecurityAndFixVerificationTest {
         composeTestRule.onNodeWithTag("btn_admin_send_otp").performScrollTo().assertIsDisplayed()
         composeTestRule.onNodeWithTag("input_admin_new_password").performScrollTo().assertIsNotEnabled()
 
-        // Switch to Nafiul card -> resets back to single-field Sign In; opening setup shows 017**-***693
+        // Switch to Nafiul card -> resets back to single-field Sign In; opening setup and expanding optional SMS OTP shows 017**-***693
         composeTestRule.onNodeWithTag("card_select_admin_1").performScrollTo().performClick()
         composeTestRule.waitForIdle()
         composeTestRule.onNodeWithTag("input_admin_passcode").performScrollTo().assertIsDisplayed()
         composeTestRule.onNodeWithTag("btn_admin_open_setup").performScrollTo().performClick()
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("btn_toggle_sms_otp").performScrollTo().performClick()
         composeTestRule.waitForIdle()
         composeTestRule.onNodeWithTag("text_admin_fixed_phone")
             .performScrollTo()

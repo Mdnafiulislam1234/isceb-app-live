@@ -547,7 +547,10 @@ fun AdminLoginDialog(
                             var showSmsOtp by remember(selectedAdminId, mode) { mutableStateOf(false) }
                             TextButton(
                                 onClick = { showSmsOtp = !showSmsOtp },
-                                modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .heightIn(min = 48.dp)
+                                    .testTag("btn_toggle_sms_otp")
                             ) {
                                 Text(
                                     text = if (showSmsOtp) "Hide Optional SMS OTP (Blaze Plan)" else "Optional: Official Mobile SMS OTP (Requires Blaze Plan)",
@@ -724,7 +727,10 @@ fun AdminLoginDialog(
                             var showRecoverSmsOtp by remember(selectedAdminId, mode) { mutableStateOf(false) }
                             TextButton(
                                 onClick = { showRecoverSmsOtp = !showRecoverSmsOtp },
-                                modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .heightIn(min = 48.dp)
+                                    .testTag("btn_toggle_sms_otp")
                             ) {
                                 Text(
                                     text = if (showRecoverSmsOtp) "Hide Optional SMS OTP (Blaze Plan)" else "Optional: Official Mobile SMS OTP (Requires Blaze Plan)",

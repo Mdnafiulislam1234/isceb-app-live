@@ -20,6 +20,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -49,6 +50,7 @@ import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -60,6 +62,13 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.BiasAlignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
@@ -384,26 +393,131 @@ fun ProfileScreen(
                             Text("Continue with Google Account Sync", fontWeight = FontWeight.Bold, fontSize = 12.sp)
                         }
 
+                        val dropletFieldShape = RoundedCornerShape(16.dp)
+                        val dropletFieldColors = OutlinedTextFieldDefaults.colors(
+                            focusedBorderColor = Color(0xFF2A8ED1),
+                            unfocusedBorderColor = Color(0xFF7EC0EC),
+                            focusedContainerColor = Color.Transparent,
+                            unfocusedContainerColor = Color.Transparent,
+                            focusedTextColor = Color(0xFF082B52),
+                            unfocusedTextColor = Color(0xFF082B52),
+                            focusedLabelColor = Color(0xFF0B4F82),
+                            unfocusedLabelColor = Color(0xFF466E92)
+                        )
+                        val dropletFieldModifier = Modifier
+                            .fillMaxWidth()
+                            .shadow(
+                                elevation = 4.dp,
+                                shape = dropletFieldShape,
+                                ambientColor = Color(0x401E72B2),
+                                spotColor = Color(0x401E72B2)
+                            )
+                            .clip(dropletFieldShape)
+                            .background(
+                                Brush.verticalGradient(
+                                    colors = listOf(
+                                        Color(0xFFFFFFFF),
+                                        Color(0xFFEBF6FE),
+                                        Color(0xFFCFE9FA)
+                                    )
+                                )
+                            )
+                            .drawBehind {
+                                drawRoundRect(
+                                    brush = Brush.verticalGradient(
+                                        colors = listOf(Color(0xCCFFFFFF), Color.Transparent),
+                                        startY = 0f,
+                                        endY = size.height * 0.4f
+                                    ),
+                                    topLeft = Offset(size.width * 0.03f, 2f),
+                                    size = Size(size.width * 0.94f, size.height * 0.34f),
+                                    cornerRadius = CornerRadius(14.dp.toPx(), 14.dp.toPx())
+                                )
+                            }
+
                         Card(
-                            colors = CardDefaults.cardColors(containerColor = Color.White),
-                            shape = RoundedCornerShape(12.dp)
+                            colors = CardDefaults.cardColors(containerColor = Color.Transparent),
+                            shape = RoundedCornerShape(20.dp),
+                            border = BorderStroke(1.5.dp, Color(0xB882C2EE)),
+                            elevation = CardDefaults.cardElevation(defaultElevation = 8.dp)
                         ) {
                             Column(
-                                modifier = Modifier.padding(14.dp),
-                                verticalArrangement = Arrangement.spacedBy(8.dp)
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .background(
+                                        Brush.linearGradient(
+                                            colors = listOf(
+                                                Color(0xFFF5FBFF),
+                                                Color(0xFFE7F4FD),
+                                                Color(0xFFDDF0FC)
+                                            )
+                                        )
+                                    )
+                                    .drawBehind {
+                                        drawCircle(
+                                            brush = Brush.radialGradient(
+                                                colors = listOf(Color(0xBBFFFFFF), Color(0x38A4DAFA), Color.Transparent),
+                                                center = Offset(size.width * 0.92f, size.height * 0.04f),
+                                                radius = size.minDimension * 0.42f
+                                            ),
+                                            radius = size.minDimension * 0.42f,
+                                            center = Offset(size.width * 0.92f, size.height * 0.04f)
+                                        )
+                                    }
+                                    .padding(16.dp),
+                                verticalArrangement = Arrangement.spacedBy(10.dp)
                             ) {
                                 Text(
                                     text = "Direct Student Registration",
                                     fontWeight = FontWeight.Bold,
-                                    color = NavyPrimary,
-                                    fontSize = 13.sp
+                                    color = Color(0xFF082B52),
+                                    fontSize = 14.sp
                                 )
-                                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                                Text(
+                                    text = "Requires ISCEB Admin Panel approval to unlock coursework progress & certificates",
+                                    color = Color(0xFF365D82),
+                                    fontSize = 11.sp,
+                                    lineHeight = 15.sp
+                                )
+                                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                                     Box(
                                         modifier = Modifier
-                                            .size(52.dp)
+                                            .size(54.dp)
+                                            .shadow(
+                                                elevation = 7.dp,
+                                                shape = CircleShape,
+                                                ambientColor = Color(0x551C6CAE),
+                                                spotColor = Color(0x551C6CAE)
+                                            )
                                             .clip(CircleShape)
-                                            .background(Color(0xFFEFF3F8))
+                                            .background(
+                                                Brush.radialGradient(
+                                                    colors = listOf(
+                                                        Color(0xFFFFFFFF),
+                                                        Color(0xFFEAF7FF),
+                                                        Color(0xFFBFE4FA),
+                                                        Color(0xFF82C2EE)
+                                                    ),
+                                                    center = Offset(40f, 32f),
+                                                    radius = 120f
+                                                )
+                                            )
+                                            .border(1.5.dp, Color(0xD86EB4E8), CircleShape)
+                                            .drawWithContent {
+                                                drawContent()
+                                                drawOval(
+                                                    brush = Brush.verticalGradient(
+                                                        colors = listOf(Color(0xEBFFFFFF), Color(0x28FFFFFF))
+                                                    ),
+                                                    topLeft = Offset(size.width * 0.17f, size.height * 0.12f),
+                                                    size = Size(size.width * 0.36f, size.height * 0.18f)
+                                                )
+                                                drawOval(
+                                                    color = Color(0x88FFFFFF),
+                                                    topLeft = Offset(size.width * 0.62f, size.height * 0.74f),
+                                                    size = Size(size.width * 0.2f, size.height * 0.1f)
+                                                )
+                                            }
                                             .clickable {
                                                 studentPhotoPicker.launch(
                                                     PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
@@ -419,50 +533,105 @@ fun ProfileScreen(
                                                 contentScale = ContentScale.Crop
                                             )
                                         } else {
-                                            Icon(imageVector = Icons.Default.PhotoCamera, contentDescription = "Pick Photo", tint = NavyPrimary)
+                                            Icon(imageVector = Icons.Default.PhotoCamera, contentDescription = "Pick Photo", tint = Color(0xFF0A3361))
                                         }
                                     }
-                                    TextButton(onClick = {
-                                        studentPhotoPicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
-                                    }) {
-                                        Text(if (pendingPhotoUri == null) "Upload Profile Photo" else "Change Selected Photo", fontSize = 11.5.sp, fontWeight = FontWeight.Bold)
+                                    Box(
+                                        modifier = Modifier
+                                            .heightIn(min = 48.dp)
+                                            .shadow(
+                                                elevation = 5.dp,
+                                                shape = RoundedCornerShape(999.dp),
+                                                ambientColor = Color(0x451A6CAE),
+                                                spotColor = Color(0x451A6CAE)
+                                            )
+                                            .clip(RoundedCornerShape(999.dp))
+                                            .background(
+                                                Brush.verticalGradient(
+                                                    colors = listOf(
+                                                        Color(0xFFFFFFFF),
+                                                        Color(0xFFE0F2FE),
+                                                        Color(0xFFB2DEF8)
+                                                    )
+                                                )
+                                            )
+                                            .border(1.5.dp, Color(0xE672B8E8), RoundedCornerShape(999.dp))
+                                            .drawBehind {
+                                                drawRoundRect(
+                                                    brush = Brush.verticalGradient(
+                                                        colors = listOf(Color(0xD8FFFFFF), Color.Transparent)
+                                                    ),
+                                                    topLeft = Offset(size.width * 0.08f, 3f),
+                                                    size = Size(size.width * 0.84f, size.height * 0.38f),
+                                                    cornerRadius = CornerRadius(999f, 999f)
+                                                )
+                                            }
+                                            .clickable {
+                                                studentPhotoPicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
+                                            }
+                                            .padding(horizontal = 18.dp, vertical = 12.dp),
+                                        contentAlignment = Alignment.Center
+                                    ) {
+                                        Text(
+                                            text = if (pendingPhotoUri == null) "Upload Profile Photo" else "Change Selected Photo",
+                                            fontSize = 11.5.sp,
+                                            fontWeight = FontWeight.Bold,
+                                            color = Color(0xFF0B3A6E)
+                                        )
                                     }
                                 }
                                 OutlinedTextField(
                                     value = regName,
                                     onValueChange = { regName = it },
-                                    label = { Text("Full Name (printed on diploma)") },
+                                    placeholder = { Text("Full Name (printed on diploma)", color = Color(0xFF466E92)) },
                                     singleLine = true,
-                                    modifier = Modifier.fillMaxWidth().testTag("input_student_reg_name")
+                                    shape = dropletFieldShape,
+                                    colors = dropletFieldColors,
+                                    modifier = dropletFieldModifier.testTag("input_student_reg_name")
                                 )
                                 OutlinedTextField(
                                     value = regEmail,
                                     onValueChange = { regEmail = it },
-                                    label = { Text("Registered Email Address") },
+                                    placeholder = { Text("Registered Email Address", color = Color(0xFF466E92)) },
                                     singleLine = true,
-                                    modifier = Modifier.fillMaxWidth().testTag("input_student_reg_email")
+                                    shape = dropletFieldShape,
+                                    colors = dropletFieldColors,
+                                    modifier = dropletFieldModifier.testTag("input_student_reg_email")
                                 )
                                 OutlinedTextField(
                                     value = regMobile,
                                     onValueChange = { regMobile = it },
-                                    label = { Text("Mobile Number (optional)") },
+                                    placeholder = { Text("Mobile Number (optional)", color = Color(0xFF466E92)) },
                                     singleLine = true,
-                                    modifier = Modifier.fillMaxWidth()
+                                    shape = dropletFieldShape,
+                                    colors = dropletFieldColors,
+                                    modifier = dropletFieldModifier
                                 )
                                 OutlinedTextField(
                                     value = regOrg,
                                     onValueChange = { regOrg = it },
-                                    label = { Text("Company / Organization (optional)") },
+                                    placeholder = { Text("Company / Organization (optional)", color = Color(0xFF466E92)) },
                                     singleLine = true,
-                                    modifier = Modifier.fillMaxWidth()
+                                    shape = dropletFieldShape,
+                                    colors = dropletFieldColors,
+                                    modifier = dropletFieldModifier
+                                )
+                                Text(
+                                    text = "Enrolled Course / PGD Program",
+                                    fontSize = 11.5.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    color = Color(0xFF1A4975)
                                 )
                                 OutlinedTextField(
                                     value = regProgram,
                                     onValueChange = { regProgram = it },
-                                    label = { Text("Enrolled Course / PGD Program") },
+                                    placeholder = { Text("Enrolled Course / PGD Program", color = Color(0xFF466E92)) },
                                     singleLine = true,
-                                    modifier = Modifier.fillMaxWidth()
+                                    shape = dropletFieldShape,
+                                    colors = dropletFieldColors,
+                                    modifier = dropletFieldModifier
                                 )
+                                val submitShape = RoundedCornerShape(18.dp)
                                 Button(
                                     onClick = {
                                         onRegisterOrSignInStudent(
@@ -475,11 +644,56 @@ fun ProfileScreen(
                                             pendingPhotoUri
                                         )
                                     },
-                                    colors = ButtonDefaults.buttonColors(containerColor = NavyPrimary, contentColor = GoldMetallic),
-                                    shape = RoundedCornerShape(8.dp),
-                                    modifier = Modifier.fillMaxWidth().testTag("btn_student_register_signin")
+                                    colors = ButtonDefaults.buttonColors(
+                                        containerColor = Color.Transparent,
+                                        contentColor = Color(0xFFFFF4CC)
+                                    ),
+                                    contentPadding = PaddingValues(0.dp),
+                                    shape = submitShape,
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .shadow(
+                                            elevation = 8.dp,
+                                            shape = submitShape,
+                                            ambientColor = Color(0x6608264E),
+                                            spotColor = Color(0x6608264E)
+                                        )
+                                        .clip(submitShape)
+                                        .background(
+                                            Brush.verticalGradient(
+                                                colors = listOf(
+                                                    Color(0xFF3B96D4),
+                                                    Color(0xFF155896),
+                                                    Color(0xFF0A2E5A),
+                                                    Color(0xFF1D6BA8)
+                                                )
+                                            )
+                                        )
+                                        .border(1.5.dp, Color(0xB892D4FA), submitShape)
+                                        .testTag("btn_student_register_signin")
                                 ) {
-                                    Text("Create / Sign In Student Account", fontWeight = FontWeight.Bold)
+                                    Box(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .drawBehind {
+                                                drawRoundRect(
+                                                    brush = Brush.verticalGradient(
+                                                        colors = listOf(Color(0x68FFFFFF), Color.Transparent)
+                                                    ),
+                                                    topLeft = Offset(size.width * 0.05f, 4f),
+                                                    size = Size(size.width * 0.9f, size.height * 0.36f),
+                                                    cornerRadius = CornerRadius(999f, 999f)
+                                                )
+                                            }
+                                            .padding(horizontal = 16.dp, vertical = 14.dp),
+                                        contentAlignment = Alignment.Center
+                                    ) {
+                                        Text(
+                                            text = "Create / Sign In Student Account",
+                                            fontWeight = FontWeight.Bold,
+                                            color = Color(0xFFFFF4CC)
+                                        )
+                                    }
                                 }
                             }
                         }

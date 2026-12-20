@@ -5262,60 +5262,63 @@ function renderAboutIsceb() {
       </div>
     </div>
 
-    <div class="card" style="margin-bottom: 16px; border-top: 4px solid var(--navy);">
+    <div class="card about-card-sapphire" style="margin-bottom: 16px;">
       <div class="about-section-header">
         <span class="about-section-icon" aria-hidden="true">01</span>
         <div>
-          <span class="badge badge-navy">WHO WE ARE</span>
-          <h3 style="margin: 4px 0 0; color: var(--navy); font-size: 18px;">Who We Are</h3>
+          <span class="badge badge-sapphire">WHO WE ARE</span>
+          <h3 style="margin: 4px 0 0; color: #123363; font-size: 18px;">Who We Are</h3>
         </div>
       </div>
       <div style="display: grid; gap: 10px;">
         ${overviewParagraphs
           .map(
             (para) =>
-              `<p style="margin: 0; font-size: 14px; line-height: 1.65; color: #334155;">${escapeHtml(para)}</p>`
+              `<p style="margin: 0; font-size: 14px; line-height: 1.65; color: #243752;">${escapeHtml(para)}</p>`
           )
           .join("")}
       </div>
     </div>
 
     <div class="two-col-grid" style="margin-bottom: 16px;">
-      <div class="card" style="margin-bottom: 0; border-top: 4px solid var(--navy);">
+      <div class="card about-card-emerald" style="margin-bottom: 0;">
         <div class="about-section-header">
-          <span class="about-section-icon" aria-hidden="true">02</span>
+          <span class="about-section-icon emerald" aria-hidden="true">02</span>
           <div>
-            <span class="badge badge-navy">OUR MISSION</span>
-            <h3 style="margin: 4px 0 0; color: var(--navy); font-size: 17px;">Our Mission</h3>
+            <span class="badge badge-emerald">OUR MISSION</span>
+            <h3 style="margin: 4px 0 0; color: #0B554E; font-size: 17px;">Our Mission</h3>
           </div>
         </div>
-        <p style="margin: 0; font-size: 13.8px; line-height: 1.65; color: #334155; white-space: pre-line;">${escapeHtml(about.mission)}</p>
+        <p style="margin: 0; font-size: 13.8px; line-height: 1.65; color: #20423E; white-space: pre-line;">${escapeHtml(about.mission)}</p>
       </div>
-      <div class="card" style="margin-bottom: 0; border-top: 4px solid var(--gold);">
+      <div class="card about-card-gold" style="margin-bottom: 0;">
         <div class="about-section-header">
           <span class="about-section-icon gold" aria-hidden="true">03</span>
           <div>
-            <span class="badge badge-gold">OUR VISION</span>
-            <h3 style="margin: 4px 0 0; color: var(--navy); font-size: 17px;">Our Vision</h3>
+            <span class="badge badge-imperial-gold">OUR VISION</span>
+            <h3 style="margin: 4px 0 0; color: #6E4F07; font-size: 17px;">Our Vision</h3>
           </div>
         </div>
-        <p style="margin: 0; font-size: 13.8px; line-height: 1.65; color: #334155; white-space: pre-line;">${escapeHtml(about.vision)}</p>
+        <p style="margin: 0; font-size: 13.8px; line-height: 1.65; color: #473712; white-space: pre-line;">${escapeHtml(about.vision)}</p>
       </div>
     </div>
 
-    <div class="card" style="margin-bottom: 16px; border-top: 4px solid var(--navy);">
+    <div class="card about-card-indigo" style="margin-bottom: 16px;">
       <div class="about-section-header">
-        <span class="about-section-icon" aria-hidden="true">04</span>
+        <span class="about-section-icon indigo" aria-hidden="true">04</span>
         <div>
-          <span class="badge badge-navy">OUR CORE VALUES</span>
-          <h3 style="margin: 4px 0 0; color: var(--navy); font-size: 18px;">Our Core Values</h3>
+          <span class="badge badge-indigo">OUR CORE VALUES</span>
+          <h3 style="margin: 4px 0 0; color: #2A387A; font-size: 18px;">Our Core Values</h3>
         </div>
       </div>
       <div class="about-option-grid">
         ${about.coreValues
           .map(
-            (val, idx) => `
-              <div class="about-option-tile gold-accent">
+            (val, idx) => {
+              const tileAccents = ["gold-accent", "sapphire-accent", "emerald-accent", "terracotta-accent"];
+              const accentClass = tileAccents[idx % tileAccents.length];
+              return `
+              <div class="about-option-tile ${accentClass}">
                 <div class="about-option-title">
                   <span class="about-option-num">${idx + 1}</span>
                   <span>${escapeHtml(val.title)}</span>
@@ -5326,30 +5329,34 @@ function renderAboutIsceb() {
                     : ""
                 }
               </div>
-            `
+            `;
+            }
           )
           .join("")}
       </div>
     </div>
 
-    <div class="card" style="margin-bottom: 16px; border-top: 4px solid var(--gold);">
+    <div class="card about-card-ocean" style="margin-bottom: 16px;">
       <div class="about-section-header">
-        <span class="about-section-icon gold" aria-hidden="true">05</span>
+        <span class="about-section-icon ocean" aria-hidden="true">05</span>
         <div>
-          <span class="badge badge-gold">FOCUS AREAS</span>
-          <h3 style="margin: 4px 0 0; color: var(--navy); font-size: 18px;">Focus Areas</h3>
+          <span class="badge badge-ocean">FOCUS AREAS</span>
+          <h3 style="margin: 4px 0 0; color: #054B75; font-size: 18px;">Focus Areas</h3>
         </div>
       </div>
       ${
         about.focusAreasIntro
-          ? `<p style="margin: 0 0 12px; font-size: 13.8px; line-height: 1.6; color: #334155;">${escapeHtml(about.focusAreasIntro)}</p>`
+          ? `<p style="margin: 0 0 12px; font-size: 13.8px; line-height: 1.6; color: #204258;">${escapeHtml(about.focusAreasIntro)}</p>`
           : ""
       }
       <div class="about-option-grid">
         ${about.focusAreas
           .map(
-            (area, idx) => `
-              <div class="about-option-tile">
+            (area, idx) => {
+              const focusAccents = ["ocean-accent", "gold-accent", "emerald-accent", "indigo-accent"];
+              const accentClass = focusAccents[idx % focusAccents.length];
+              return `
+              <div class="about-option-tile ${accentClass}">
                 <div class="about-option-title">
                   <span class="about-option-num">${String(idx + 1).padStart(2, "0")}</span>
                   <span>${escapeHtml(area.title)}</span>
@@ -5360,26 +5367,27 @@ function renderAboutIsceb() {
                     : ""
                 }
               </div>
-            `
+            `;
+            }
           )
           .join("")}
       </div>
       <div style="display: flex; gap: 10px; flex-wrap: wrap; margin-top: 14px;">
-        <button type="button" class="btn btn-primary btn-sm" data-nav="courses">Explore 12 Modules &amp; 48 Lectures</button>
+        <button type="button" class="btn btn-primary btn-sm" data-nav="courses" style="background: linear-gradient(135deg, #0369A1 0%, #0C4A6E 100%); border-color: #0369A1;">Explore 12 Modules &amp; 48 Lectures</button>
       </div>
     </div>
 
-    <div class="card" style="margin-bottom: 16px; border-top: 4px solid var(--navy);">
+    <div class="card about-card-terracotta" style="margin-bottom: 16px;">
       <div class="about-section-header">
-        <span class="about-section-icon" aria-hidden="true">06</span>
+        <span class="about-section-icon terracotta" aria-hidden="true">06</span>
         <div>
-          <span class="badge badge-navy">OUR TEAM</span>
-          <h3 style="margin: 4px 0 0; color: var(--navy); font-size: 18px;">Our Team</h3>
+          <span class="badge badge-terracotta">OUR TEAM</span>
+          <h3 style="margin: 4px 0 0; color: #7C302A; font-size: 18px;">Our Team</h3>
         </div>
       </div>
-      <p style="margin: 0 0 14px; font-size: 14px; line-height: 1.65; color: #334155; white-space: pre-line;">${escapeHtml(about.teamSummary)}</p>
+      <p style="margin: 0 0 14px; font-size: 14px; line-height: 1.65; color: #4A2E2B; white-space: pre-line;">${escapeHtml(about.teamSummary)}</p>
       <div style="display: flex; gap: 10px; flex-wrap: wrap;">
-        <button type="button" class="btn btn-outline btn-sm" data-nav="directory">View ISCEB Leadership &amp; Members (${state.members.length})</button>
+        <button type="button" class="btn btn-outline btn-sm about-team-btn" data-nav="directory">View ISCEB Leadership &amp; Members (${state.members.length})</button>
       </div>
     </div>
 
@@ -6503,30 +6511,30 @@ function renderProfile() {
         </button>
 
         <div class="profile-reg-inner">
-          <div class="flex-header-between">
+          <div class="flex-header-between" style="position: relative; z-index: 1;">
             <div>
-              <div style="font-weight: 800; color: var(--navy); font-size: 14px;">Direct Student Registration</div>
-              <div style="font-size: 11.5px; color: var(--muted);">Requires ISCEB Admin Panel approval to unlock coursework progress &amp; certificates</div>
+              <div class="profile-reg-title">Direct Student Registration</div>
+              <div class="profile-reg-subtitle">Requires ISCEB Admin Panel approval to unlock coursework progress &amp; certificates</div>
             </div>
-            <div style="display: flex; align-items: center; gap: 8px;">
-              <div id="profilePhotoPreviewWrap" style="width: 44px; height: 44px; border-radius: 50%; overflow: hidden; border: 2px solid var(--gold); background: var(--surface-muted); display: grid; place-items: center; font-weight: 800; color: var(--navy); flex-shrink: 0;">
-                ${pendingStudentPhotoDataUrl ? `<img id="profilePhotoPreviewImg" src="${escapeHtml(pendingStudentPhotoDataUrl)}" alt="Profile Preview" style="width: 100%; height: 100%; object-fit: cover;" />` : `<span>PGD</span>`}
-              </div>
-              <label for="profilePhotoInput" class="btn btn-outline btn-sm" style="cursor: pointer;">Photo</label>
+            <div style="display: flex; align-items: center; gap: 10px;">
+              <label for="profilePhotoInput" id="profilePhotoPreviewWrap" class="droplet-avatar-orb" title="Select profile photo">
+                ${pendingStudentPhotoDataUrl ? `<img id="profilePhotoPreviewImg" src="${escapeHtml(pendingStudentPhotoDataUrl)}" alt="Profile Preview" style="width: 100%; height: 100%; object-fit: cover;" />` : `<span style="position: relative; z-index: 1;">PGD</span>`}
+              </label>
+              <label for="profilePhotoInput" class="droplet-photo-btn">Photo</label>
               <input type="file" id="profilePhotoInput" accept="image/*" style="display: none;" />
             </div>
           </div>
 
-          <form id="studentRegisterForm" style="display: grid; gap: 10px;">
-            <input type="text" id="regStudentName" class="input" placeholder="Full Name (printed on diploma)" required />
-            <input type="email" id="regStudentEmail" class="input" placeholder="Registered Email Address" required />
-            <input type="tel" id="regStudentMobile" class="input" placeholder="Mobile Number (optional)" />
-            <input type="text" id="regStudentOrg" class="input" placeholder="Company / Organization (optional)" />
-            <label style="display: grid; gap: 4px; font-size: 11.5px; font-weight: 700; color: var(--muted);">
+          <form id="studentRegisterForm" style="display: grid; gap: 11px; position: relative; z-index: 1;">
+            <input type="text" id="regStudentName" class="input droplet-input" placeholder="Full Name (printed on diploma)" required />
+            <input type="email" id="regStudentEmail" class="input droplet-input" placeholder="Registered Email Address" required />
+            <input type="tel" id="regStudentMobile" class="input droplet-input" placeholder="Mobile Number (optional)" />
+            <input type="text" id="regStudentOrg" class="input droplet-input" placeholder="Company / Organization (optional)" />
+            <label class="droplet-field-label">
               Enrolled Course / PGD Program
-              <input type="text" id="regStudentProgram" class="input" value="${escapeHtml(GUEST_USER.enrolledProgram)}" required />
+              <input type="text" id="regStudentProgram" class="input droplet-input" value="${escapeHtml(GUEST_USER.enrolledProgram)}" required />
             </label>
-            <button type="submit" class="btn btn-primary" style="width: 100%; min-height: 48px;">
+            <button type="submit" class="droplet-submit-btn">
               Submit Registration for Admin Approval
             </button>
           </form>

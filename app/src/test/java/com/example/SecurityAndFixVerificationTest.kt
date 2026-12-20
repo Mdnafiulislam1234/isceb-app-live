@@ -93,11 +93,20 @@ class SecurityAndFixVerificationTest {
         assertNotNull(auth.validatePasswordStrength("Nafiul!2026", AdminAuthManager.ADMIN_NAFIUL_ID))
         assertNull(auth.validatePasswordStrength("BrbExecutive#91", AdminAuthManager.ADMIN_AMIRUL_ID))
 
-        // First admin configures own strong password
-        val res1 = auth.setupInitialPassword(
+        // Unverified setup MUST fail closed even when no local admin exists
+        val unverified = auth.setupInitialPassword(
             AdminAuthManager.ADMIN_AMIRUL_ID,
             "BrbExecutive#91",
             "BrbExecutive#91"
+        )
+        assertTrue(unverified is AdminAuthResult.Failure)
+
+        // First admin configures own strong password with verified official Google email
+        val res1 = auth.setupInitialPassword(
+            adminId = AdminAuthManager.ADMIN_AMIRUL_ID,
+            newPassword = "BrbExecutive#91",
+            confirmPassword = "BrbExecutive#91",
+            verifiedGoogleEmail = "amirul.islam@isceb.org"
         )
         assertTrue(res1 is AdminAuthResult.Authenticated)
         val recovery1 = (res1 as AdminAuthResult.Authenticated).oneTimeRecoveryCode
@@ -220,15 +229,16 @@ class SecurityAndFixVerificationTest {
         val nafiulTop = nafiulNode.fetchSemanticsNode().boundsInRoot.top
         assertTrue("Md. Amirul Islam must be rendered above Md. Nafiul Islam Nahin", amirulTop < nafiulTop)
 
-        // Password fields must remain empty upon clicking admin cards
+        // Default screen MUST show only single Administrator Password input (no New Password / Confirm Password)
         nafiulNode.performClick()
         composeTestRule.waitForIdle()
-        val setupPassText = composeTestRule.onNodeWithTag("input_admin_new_password")
+        composeTestRule.onNodeWithTag("input_admin_new_password").assertDoesNotExist()
+        val loginPassText = composeTestRule.onNodeWithTag("input_admin_passcode")
             .fetchSemanticsNode()
             .config
             .getOrNull(SemanticsProperties.EditableText)
             ?.text
-        assertEquals("", setupPassText)
+        assertEquals("", loginPassText)
     }
 
     @Test
@@ -557,13 +567,15 @@ class SecurityAndFixVerificationTest {
 
     @Test
     fun `admin login dialog displays masked phone hints requires phone input and unlocks password only after otp verification`() {
-        val summaries = repository.adminAuthManager.getAdminSummaries()
+        val unclaimedSummaries = repository.adminAuthManager.getAdminSummaries().map {
+            it.copy(isCloudClaimed = false, hasLocalPassword = false)
+        }
         val currentOtpState = androidx.compose.runtime.mutableStateOf(AdminPhoneOtpUiState())
 
         composeTestRule.setContent {
             MyApplicationTheme {
                 AdminLoginDialog(
-                    adminSummaries = summaries,
+                    adminSummaries = unclaimedSummaries,
                     isAnyAdminConfigured = false,
                     otpState = currentOtpState.value,
                     onDismiss = {}
@@ -572,7 +584,14 @@ class SecurityAndFixVerificationTest {
         }
         composeTestRule.waitForIdle()
 
-        // Default Amirul card displays masked hint 017**-***905, empty phone input, and disabled new password
+        // Default screen ALWAYS shows single password sign-in, never auto-opening New Password setup
+        composeTestRule.onNodeWithTag("input_admin_passcode").performScrollTo().assertIsDisplayed()
+        composeTestRule.onNodeWithTag("input_admin_new_password").assertDoesNotExist()
+
+        // Explicitly entering setup when confirmed unclaimed displays masked hint 017**-***905 and locked password input
+        composeTestRule.onNodeWithTag("btn_admin_open_setup").performScrollTo().performClick()
+        composeTestRule.waitForIdle()
+
         composeTestRule.onNodeWithTag("text_admin_fixed_phone")
             .performScrollTo()
             .assertIsDisplayed()
@@ -583,8 +602,11 @@ class SecurityAndFixVerificationTest {
         composeTestRule.onNodeWithTag("btn_admin_send_otp").performScrollTo().assertIsDisplayed()
         composeTestRule.onNodeWithTag("input_admin_new_password").performScrollTo().assertIsNotEnabled()
 
-        // Switch to Nafiul card -> masked hint updates to 017**-***693
+        // Switch to Nafiul card -> resets back to single-field Sign In; opening setup shows 017**-***693
         composeTestRule.onNodeWithTag("card_select_admin_1").performScrollTo().performClick()
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("input_admin_passcode").performScrollTo().assertIsDisplayed()
+        composeTestRule.onNodeWithTag("btn_admin_open_setup").performScrollTo().performClick()
         composeTestRule.waitForIdle()
         composeTestRule.onNodeWithTag("text_admin_fixed_phone")
             .performScrollTo()
@@ -640,17 +662,19 @@ class SecurityAndFixVerificationTest {
         )
         assertTrue(okEmailSetup is AdminAuthResult.Authenticated)
 
-        // Dialog UI shows free Google verification button first, no insecure bypass, and unlocks Step 2 when email matches
+        // Dialog UI defaults to single-field Sign In with Google sync button, NO New Password setup on claimed/unknown devices
         val freshPrefs = context.getSharedPreferences("test_admin_auth_dialog_prefs", Context.MODE_PRIVATE).also {
             it.edit().clear().commit()
         }
-        val summaries = AdminAuthManager(freshPrefs).getAdminSummaries()
+        val unclaimedSummaries = AdminAuthManager(freshPrefs).getAdminSummaries().map {
+            it.copy(isCloudClaimed = true, hasLocalPassword = false)
+        }
         val googleEmailState = androidx.compose.runtime.mutableStateOf<String?>(null)
         composeTestRule.setContent {
             MyApplicationTheme {
                 AdminLoginDialog(
-                    adminSummaries = summaries,
-                    isAnyAdminConfigured = false,
+                    adminSummaries = unclaimedSummaries,
+                    isAnyAdminConfigured = true,
                     cloudAuthEmail = googleEmailState.value,
                     onDismiss = {}
                 )
@@ -659,14 +683,57 @@ class SecurityAndFixVerificationTest {
         composeTestRule.waitForIdle()
         composeTestRule.onNodeWithTag("card_select_admin_1").performScrollTo().performClick()
         composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("input_admin_passcode").performScrollTo().assertIsDisplayed()
+        composeTestRule.onNodeWithTag("input_admin_new_password").assertDoesNotExist()
+        composeTestRule.onNodeWithTag("btn_admin_open_setup").assertDoesNotExist()
         composeTestRule.onNodeWithTag("btn_admin_verify_google").performScrollTo().assertIsDisplayed()
         composeTestRule.onNodeWithText("Firebase SMS unavailable yet?", substring = true).assertDoesNotExist()
-        composeTestRule.onNodeWithTag("input_admin_new_password").performScrollTo().assertIsNotEnabled()
+    }
 
-        googleEmailState.value = "www.mdnafiulislam@gmail.com"
-        composeTestRule.waitForIdle()
-        composeTestRule.onNodeWithTag("badge_admin_google_verified").performScrollTo().assertIsDisplayed()
-        composeTestRule.onNodeWithTag("input_admin_new_password").performScrollTo().assertIsEnabled()
+    @Test
+    fun `cross device cloud credential lock blocks new password creation and enforces single synced password`() {
+        val deviceAPrefs = context.getSharedPreferences("test_admin_device_a", Context.MODE_PRIVATE).also {
+            it.edit().clear().commit()
+        }
+        val deviceBPrefs = context.getSharedPreferences("test_admin_device_b", Context.MODE_PRIVATE).also {
+            it.edit().clear().commit()
+        }
+        val deviceA = AdminAuthManager(deviceAPrefs)
+        val deviceB = AdminAuthManager(deviceBPrefs)
+
+        // Device B cannot set ANY password without verification even with empty local prefs
+        val rogueUnverified = deviceB.setupInitialPassword(
+            adminId = AdminAuthManager.ADMIN_NAFIUL_ID,
+            newPassword = "AttackerPass#99",
+            confirmPassword = "AttackerPass#99"
+        )
+        assertTrue(rogueUnverified is AdminAuthResult.Failure)
+
+        // Real developer sets single master password on Device A via verified Google email
+        val realSetup = deviceA.setupInitialPassword(
+            adminId = AdminAuthManager.ADMIN_NAFIUL_ID,
+            newPassword = "RealMasterPass#77",
+            confirmPassword = "RealMasterPass#77",
+            verifiedGoogleEmail = "www.mdnafiulislam@gmail.com"
+        )
+        assertTrue(realSetup is AdminAuthResult.Authenticated)
+        val exported = deviceA.exportCloudCredentialPayload(AdminAuthManager.ADMIN_NAFIUL_ID)
+        assertNotNull(exported)
+
+        // Once cloud marks account claimed, Device B blocks setupInitialPassword even with matching Google email
+        deviceB.setCloudClaimedStatus(AdminAuthManager.ADMIN_NAFIUL_ID, true)
+        val blockedReSetup = deviceB.setupInitialPassword(
+            adminId = AdminAuthManager.ADMIN_NAFIUL_ID,
+            newPassword = "DifferentPass#88",
+            confirmPassword = "DifferentPass#88",
+            verifiedGoogleEmail = "www.mdnafiulislam@gmail.com"
+        )
+        assertTrue(blockedReSetup is AdminAuthResult.Failure)
+
+        // Importing canonical cloud credential syncs the exact single password to Device B
+        assertTrue(deviceB.importCloudCredentials(exported!!))
+        assertTrue(deviceB.authenticate(AdminAuthManager.ADMIN_NAFIUL_ID, "DifferentPass#88") is AdminAuthResult.Failure)
+        assertTrue(deviceB.authenticate(AdminAuthManager.ADMIN_NAFIUL_ID, "RealMasterPass#77") is AdminAuthResult.Authenticated)
     }
 
     @Test

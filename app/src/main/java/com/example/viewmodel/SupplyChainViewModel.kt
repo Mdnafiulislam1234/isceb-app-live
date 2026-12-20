@@ -11,6 +11,7 @@ import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.example.BuildConfig
 import com.example.auth.AdminAccountStatus
+import com.example.auth.AdminAuthManager
 import com.example.auth.AdminAuthResult
 import com.example.auth.AdminAuthSummary
 import com.example.auth.authStateFlow
@@ -401,6 +402,7 @@ class SupplyChainViewModel(application: Application) : AndroidViewModel(applicat
                     _cloudSyncError.value = null
                     if (user != null) {
                         startAuthenticatedCloudListeners(user.uid)
+                        syncAdminCredentialsFromCloud()
                     }
                 }
             } catch (_: Exception) {
@@ -637,6 +639,57 @@ class SupplyChainViewModel(application: Application) : AndroidViewModel(applicat
     fun refreshAdminAuthState() {
         _adminSummaries.value = repository.adminAuthManager.getAdminSummaries()
         _isAnyAdminConfigured.value = repository.adminAuthManager.isAnyAdminConfigured()
+    }
+
+    fun syncAdminCredentialsFromCloud() {
+        val cloudRepo = cloudSyncRepository ?: return
+        val user = cloudAuthUser.value ?: return
+        val verifiedEmail = user.email?.trim()?.takeIf { it.isNotBlank() && user.isEmailVerified }
+        viewModelScope.launch(Dispatchers.IO) {
+            for (adminId in repository.adminAuthManager.getOrderedAdminIds()) {
+                val statusRes = cloudRepo.fetchAdminAuthClaimStatus(adminId)
+                val cloudClaimed = statusRes.getOrNull()
+                if (cloudClaimed != null) {
+                    repository.adminAuthManager.setCloudClaimedStatus(adminId, cloudClaimed)
+                }
+
+                val expectedEmail = AdminAuthManager.officialEmail(adminId)
+                if (verifiedEmail != null && verifiedEmail.equals(expectedEmail, ignoreCase = true)) {
+                    val credRes = cloudRepo.fetchAdminCloudCredential(adminId)
+                    val remoteCred = credRes.getOrNull()
+                    if (remoteCred != null) {
+                        repository.adminAuthManager.importCloudCredentials(remoteCred)
+                    } else if (credRes.isSuccess) {
+                        val localPayload = repository.adminAuthManager.exportCloudCredentialPayload(adminId)
+                        if (localPayload != null) {
+                            val pushRes = cloudRepo.pushAdminCloudCredential(localPayload)
+                            if (pushRes.isSuccess) {
+                                repository.adminAuthManager.setCloudClaimedStatus(adminId, true)
+                            }
+                        }
+                    }
+                }
+            }
+            refreshAdminAuthState()
+        }
+    }
+
+    private fun pushAdminCredentialToCloudAsync(adminId: String) {
+        val cloudRepo = cloudSyncRepository ?: return
+        val user = cloudAuthUser.value ?: return
+        val expectedEmail = AdminAuthManager.officialEmail(adminId)
+        val verifiedEmail = user.email?.trim()
+        if (!user.isEmailVerified || verifiedEmail.isNullOrBlank() || !verifiedEmail.equals(expectedEmail, ignoreCase = true)) {
+            return
+        }
+        val payload = repository.adminAuthManager.exportCloudCredentialPayload(adminId) ?: return
+        viewModelScope.launch(Dispatchers.IO) {
+            val res = cloudRepo.pushAdminCloudCredential(payload)
+            if (res.isSuccess) {
+                repository.adminAuthManager.setCloudClaimedStatus(adminId, true)
+                refreshAdminAuthState()
+            }
+        }
     }
 
     fun dismissRecoveryKeyNotice() {
@@ -2261,6 +2314,7 @@ class SupplyChainViewModel(application: Application) : AndroidViewModel(applicat
         when (result) {
             is AdminAuthResult.Authenticated -> {
                 repository.activateVerifiedAdminSession(result.adminId)
+                pushAdminCredentialToCloudAsync(result.adminId)
                 ensureStaffCloudListeners(includeAdminLogs = true)
                 resetAdminPhoneOtpState()
                 result.oneTimeRecoveryCode?.let { code ->
@@ -2309,6 +2363,7 @@ class SupplyChainViewModel(application: Application) : AndroidViewModel(applicat
         refreshAdminAuthState()
         when (result) {
             is AdminAuthResult.Success -> {
+                pushAdminCredentialToCloudAsync(activeAdminId)
                 result.oneTimeRecoveryCode?.let { code ->
                     _latestRecoveryKeyNotice.value = "New one-time recovery key for ${currentUser.value.fullName}: $code"
                 }
@@ -2346,6 +2401,7 @@ class SupplyChainViewModel(application: Application) : AndroidViewModel(applicat
         when (result) {
             is AdminAuthResult.Authenticated -> {
                 repository.activateVerifiedAdminSession(result.adminId)
+                pushAdminCredentialToCloudAsync(result.adminId)
                 ensureStaffCloudListeners(includeAdminLogs = true)
                 resetAdminPhoneOtpState()
                 result.oneTimeRecoveryCode?.let { code ->

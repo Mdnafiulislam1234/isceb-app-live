@@ -245,10 +245,88 @@ export function createDesktopAdminAuthStore({ storage = globalThis.localStorage,
         inviteHashHex: "",
         inviteExpiresAt: 0,
         failedAttempts: 0,
-        lockoutUntil: 0
+        lockoutUntil: 0,
+        version: 0,
+        updatedAtMs: 0,
+        cloudClaimed: false
       };
     }
     return store.admins[adminId];
+  }
+
+  const cloudClaimedRuntime = new Map();
+
+  function setCloudClaimedStatus(adminId, isClaimed) {
+    if (!ORDERED_ADMIN_IDS.includes(adminId)) return;
+    cloudClaimedRuntime.set(adminId, Boolean(isClaimed));
+    if (isClaimed) {
+      const store = readStore();
+      const rec = ensureAdminRecord(store, adminId);
+      rec.cloudClaimed = true;
+      writeStore(store);
+    }
+  }
+
+  function getCloudClaimedStatus(adminId) {
+    if (cloudClaimedRuntime.has(adminId)) return cloudClaimedRuntime.get(adminId);
+    const store = readStore();
+    return store.admins?.[adminId]?.cloudClaimed ? true : null;
+  }
+
+  function getCredentialVersion(adminId) {
+    const store = readStore();
+    return Number(store.admins?.[adminId]?.version || 0);
+  }
+
+  function exportCloudCredentialPayload(adminId) {
+    if (!ORDERED_ADMIN_IDS.includes(adminId) || !isAdminConfigured(adminId)) return null;
+    const store = readStore();
+    const rec = store.admins?.[adminId];
+    if (!rec || !rec.saltHex || rec.saltHex.length < 16 || !rec.hashHex || rec.hashHex.length < 32) {
+      return null;
+    }
+    return {
+      adminId,
+      saltHex: rec.saltHex,
+      hashHex: rec.hashHex,
+      recoverySaltHex: rec.recoverySaltHex || "",
+      recoveryHashHex: rec.recoveryHashHex || "",
+      isClaimed: true,
+      version: Math.max(1, Number(rec.version || 1)),
+      updatedAtMs: Math.max(1, Number(rec.updatedAtMs || nowFn()))
+    };
+  }
+
+  function importCloudCredentials(cred) {
+    if (!cred || !ORDERED_ADMIN_IDS.includes(cred.adminId)) return false;
+    if (!cred.saltHex || cred.saltHex.length < 16 || !cred.hashHex || cred.hashHex.length < 32) return false;
+    const store = readStore();
+    const rec = ensureAdminRecord(store, cred.adminId);
+    const localVersion = Number(rec.version || 0);
+    const incomingVersion = Math.max(1, Number(cred.version || 1));
+    cloudClaimedRuntime.set(cred.adminId, true);
+    rec.cloudClaimed = true;
+    if (incomingVersion < localVersion && rec.hashHex) {
+      writeStore(store);
+      return false;
+    }
+    const hashChanged = rec.hashHex !== cred.hashHex;
+    rec.saltHex = cred.saltHex;
+    rec.hashHex = cred.hashHex;
+    rec.recoverySaltHex = cred.recoverySaltHex || "";
+    rec.recoveryHashHex = cred.recoveryHashHex || "";
+    rec.version = incomingVersion;
+    rec.updatedAtMs = Number(cred.updatedAtMs || nowFn());
+    rec.inviteSaltHex = "";
+    rec.inviteHashHex = "";
+    rec.inviteExpiresAt = 0;
+    rec.failedAttempts = 0;
+    rec.lockoutUntil = 0;
+    writeStore(store);
+    if (hashChanged && inMemorySession?.adminId === cred.adminId) {
+      clearSession();
+    }
+    return true;
   }
 
   function isAdminConfigured(adminId) {
@@ -258,7 +336,7 @@ export function createDesktopAdminAuthStore({ storage = globalThis.localStorage,
   }
 
   function isAnyAdminConfigured() {
-    return ORDERED_ADMIN_IDS.some((id) => isAdminConfigured(id));
+    return ORDERED_ADMIN_IDS.some((id) => isAdminConfigured(id) || getCloudClaimedStatus(id) === true);
   }
 
   function hasActiveInviteFor(adminId) {
@@ -273,6 +351,8 @@ export function createDesktopAdminAuthStore({ storage = globalThis.localStorage,
     return ORDERED_ADMIN_IDS.map((id) => {
       const rec = store.admins?.[id] || {};
       const lockUntil = Number(rec.lockoutUntil || 0);
+      const localConfigured = Boolean(rec.saltHex && rec.hashHex);
+      const cloudClaimed = getCloudClaimedStatus(id);
       return {
         adminId: id,
         fullName: adminDisplayName(id),
@@ -280,7 +360,10 @@ export function createDesktopAdminAuthStore({ storage = globalThis.localStorage,
         subRole: id === ADMIN_AMIRUL_ID ? "Lead Trainer of ISCEB • Head of SCM at BRB Group" : officialAdminEmail(id),
         mobileNumber: officialAdminPhoneDisplay(id),
         e164Phone: officialAdminPhoneE164(id),
-        configured: Boolean(rec.saltHex && rec.hashHex),
+        configured: localConfigured,
+        isCloudClaimed: cloudClaimed,
+        lockedAccount: localConfigured || cloudClaimed === true,
+        credentialVersion: Number(rec.version || 0),
         hasActiveInvite: Boolean(rec.inviteHashHex && Number(rec.inviteExpiresAt || 0) > now),
         lockoutRemainingSeconds: lockUntil > now ? Math.ceil((lockUntil - now) / 1000) : 0
       };
@@ -328,8 +411,11 @@ export function createDesktopAdminAuthStore({ storage = globalThis.localStorage,
     if (!ORDERED_ADMIN_IDS.includes(adminId)) {
       return { ok: false, error: "Unknown administrator account." };
     }
-    if (isAdminConfigured(adminId)) {
-      return { ok: false, error: "This administrator already has an active password configured." };
+    if (isAdminConfigured(adminId) || getCloudClaimedStatus(adminId) === true) {
+      return {
+        ok: false,
+        error: "This administrator account is already locked with a password. Enter your existing password to sign in."
+      };
     }
     const store = readStore();
     const rec = ensureAdminRecord(store, adminId);
@@ -349,12 +435,13 @@ export function createDesktopAdminAuthStore({ storage = globalThis.localStorage,
       Boolean(expectedEmail) &&
       String(verifiedGoogleEmail).trim().toLowerCase() === expectedEmail.toLowerCase();
 
-    if (isAnyAdminConfigured() && !phoneVerified && !googleVerified) {
+    // FAIL-CLOSED: ALWAYS require verified Google, verified SMS OTP, or a valid single-use invite token.
+    if (!phoneVerified && !googleVerified) {
       const trimmedInvite = String(inviteToken || "").trim();
       if (!trimmedInvite) {
         return {
           ok: false,
-          error: `Verify with Google (${expectedEmail}), SMS OTP (${officialAdminPhoneDisplay(adminId)}), or enter a single-use setup invite code.`
+          error: `Identity verification required: verify with Google (${expectedEmail}), SMS OTP (${officialAdminPhoneDisplay(adminId)}), or a valid single-use setup invite code.`
         };
       }
       if (!rec.inviteHashHex || !rec.inviteSaltHex || Number(rec.inviteExpiresAt || 0) <= nowFn()) {
@@ -362,7 +449,7 @@ export function createDesktopAdminAuthStore({ storage = globalThis.localStorage,
         rec.inviteSaltHex = "";
         rec.inviteExpiresAt = 0;
         writeStore(store);
-        return { ok: false, error: "Setup invite token is missing or expired. Ask an active admin to generate one or verify via Google / SMS OTP." };
+        return { ok: false, error: `Setup invite token is missing or expired. Verify via Google (${expectedEmail}) or SMS OTP.` };
       }
       const computedInvite = await pbkdf2Hex(trimmedInvite, rec.inviteSaltHex);
       if (!constantTimeEqualHex(computedInvite, rec.inviteHashHex)) {
@@ -381,6 +468,8 @@ export function createDesktopAdminAuthStore({ storage = globalThis.localStorage,
     rec.hashHex = await pbkdf2Hex(newPassword, rec.saltHex);
     rec.recoverySaltHex = randomHex(16);
     rec.recoveryHashHex = await pbkdf2Hex(recoveryCode, rec.recoverySaltHex);
+    rec.version = Number(rec.version || 0) + 1;
+    rec.updatedAtMs = nowFn();
     rec.inviteSaltHex = "";
     rec.inviteHashHex = "";
     rec.inviteExpiresAt = 0;
@@ -409,7 +498,14 @@ export function createDesktopAdminAuthStore({ storage = globalThis.localStorage,
       return { ok: false, error: `Too many failed attempts. Try again in ${secs}s.` };
     }
     if (!rec.saltHex || !rec.hashHex) {
-      return { ok: false, error: "Admin password not configured yet. Complete First-Time Setup first." };
+      const expectedEmail = officialAdminEmail(adminId);
+      return {
+        ok: false,
+        error:
+          getCloudClaimedStatus(adminId) === true
+            ? `This account is already locked with a password on another device. Verify with Google (${expectedEmail}) once on this device to sync your existing password.`
+            : `Verify with your official Google account (${expectedEmail}) once on this device to check and sync your existing password.`
+      };
     }
     if (!password) {
       return { ok: false, error: "Enter your administrator password." };
@@ -476,6 +572,8 @@ export function createDesktopAdminAuthStore({ storage = globalThis.localStorage,
     rec.hashHex = await pbkdf2Hex(newPassword, rec.saltHex);
     rec.recoverySaltHex = randomHex(16);
     rec.recoveryHashHex = await pbkdf2Hex(nextRecovery, rec.recoverySaltHex);
+    rec.version = Number(rec.version || 0) + 1;
+    rec.updatedAtMs = nowFn();
     await issueSession(store, adminId);
     return { ok: true, recoveryCode: nextRecovery, message: `Password updated for ${adminDisplayName(adminId)}.` };
   }
@@ -488,8 +586,8 @@ export function createDesktopAdminAuthStore({ storage = globalThis.localStorage,
     confirmPassword,
     verifiedPhoneNumber = ""
   ) {
-    if (!isAdminConfigured(adminId)) {
-      return { ok: false, error: "Admin account has not been set up yet." };
+    if (!isAdminConfigured(adminId) && getCloudClaimedStatus(adminId) !== true) {
+      return { ok: false, error: "Verify with your official Google account or SMS OTP first." };
     }
     const store = readStore();
     const rec = ensureAdminRecord(store, adminId);
@@ -527,6 +625,8 @@ export function createDesktopAdminAuthStore({ storage = globalThis.localStorage,
     rec.hashHex = await pbkdf2Hex(newPassword, rec.saltHex);
     rec.recoverySaltHex = randomHex(16);
     rec.recoveryHashHex = await pbkdf2Hex(rotatedRecovery, rec.recoverySaltHex);
+    rec.version = Number(rec.version || 0) + 1;
+    rec.updatedAtMs = nowFn();
     rec.failedAttempts = 0;
     rec.lockoutUntil = 0;
     await issueSession(store, adminId);
@@ -537,6 +637,11 @@ export function createDesktopAdminAuthStore({ storage = globalThis.localStorage,
     isAdminConfigured,
     isAnyAdminConfigured,
     hasActiveInviteFor,
+    setCloudClaimedStatus,
+    getCloudClaimedStatus,
+    getCredentialVersion,
+    exportCloudCredentialPayload,
+    importCloudCredentials,
     getSummaries,
     getValidatedSessionAdminId,
     clearSession,

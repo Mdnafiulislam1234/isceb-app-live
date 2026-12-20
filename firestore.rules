@@ -38,6 +38,14 @@ service cloud.firestore {
       );
     }
 
+    function isSpecificAdminEmail(adminId) {
+      return isSignedIn() &&
+             request.auth.token.email_verified == true && (
+               (adminId == 'admin-1' && request.auth.token.email == 'www.mdnafiulislam@gmail.com') ||
+               (adminId == 'admin-2' && request.auth.token.email == 'amirul.islam@isceb.org')
+             );
+    }
+
     function userAccountExists(uid) {
       return exists(/databases/$(database)/documents/users/$(uid));
     }
@@ -785,6 +793,68 @@ service cloud.firestore {
     match /admins/{userId} {
       allow get: if isSignedIn() && request.auth.uid == userId;
       allow list, create, update, delete: if false;
+    }
+
+    // Per-admin single canonical PBKDF2 credential record (strictly isolated to that admin's verified Google email)
+    match /admin_credentials/{adminId} {
+      allow get: if isSignedIn() && isValidId(adminId) && isSpecificAdminEmail(adminId);
+      allow list, delete: if false;
+      allow create: if isSignedIn() &&
+                       isValidId(adminId) &&
+                       isSpecificAdminEmail(adminId) &&
+                       incoming().keys().hasOnly([
+                         'adminId', 'saltHex', 'hashHex', 'recoverySaltHex', 'recoveryHashHex',
+                         'isClaimed', 'version', 'updatedAtMs', 'updatedAt'
+                       ]) &&
+                       incoming().adminId == adminId &&
+                       incoming().saltHex is string && incoming().saltHex.size() >= 16 && incoming().saltHex.size() <= 128 &&
+                       incoming().hashHex is string && incoming().hashHex.size() >= 32 && incoming().hashHex.size() <= 256 &&
+                       incoming().recoverySaltHex is string && incoming().recoverySaltHex.size() <= 128 &&
+                       incoming().recoveryHashHex is string && incoming().recoveryHashHex.size() <= 256 &&
+                       incoming().isClaimed == true &&
+                       incoming().version is int && incoming().version >= 1 &&
+                       incoming().updatedAtMs is int && incoming().updatedAtMs > 0 &&
+                       incoming().updatedAt == request.time;
+      allow update: if isSignedIn() &&
+                       isValidId(adminId) &&
+                       isSpecificAdminEmail(adminId) &&
+                       incoming().keys().hasOnly([
+                         'adminId', 'saltHex', 'hashHex', 'recoverySaltHex', 'recoveryHashHex',
+                         'isClaimed', 'version', 'updatedAtMs', 'updatedAt'
+                       ]) &&
+                       incoming().adminId == existing().adminId &&
+                       incoming().saltHex is string && incoming().saltHex.size() >= 16 && incoming().saltHex.size() <= 128 &&
+                       incoming().hashHex is string && incoming().hashHex.size() >= 32 && incoming().hashHex.size() <= 256 &&
+                       incoming().recoverySaltHex is string && incoming().recoverySaltHex.size() <= 128 &&
+                       incoming().recoveryHashHex is string && incoming().recoveryHashHex.size() <= 256 &&
+                       incoming().isClaimed == true &&
+                       incoming().version is int && incoming().version > existing().version &&
+                       incoming().updatedAtMs is int && incoming().updatedAtMs > 0 &&
+                       incoming().updatedAt == request.time;
+    }
+
+    // Non-secret global admin claim flag (no hashes, salts, emails, or phones)
+    match /admin_auth_status/{adminId} {
+      allow get: if isSignedIn() && isValidId(adminId) && (adminId == 'admin-1' || adminId == 'admin-2');
+      allow list, delete: if false;
+      allow create: if isSignedIn() &&
+                       isValidId(adminId) &&
+                       isSpecificAdminEmail(adminId) &&
+                       incoming().keys().hasOnly(['adminId', 'isClaimed', 'version', 'updatedAtMs', 'updatedAt']) &&
+                       incoming().adminId == adminId &&
+                       incoming().isClaimed == true &&
+                       incoming().version is int && incoming().version >= 1 &&
+                       incoming().updatedAtMs is int && incoming().updatedAtMs > 0 &&
+                       incoming().updatedAt == request.time;
+      allow update: if isSignedIn() &&
+                       isValidId(adminId) &&
+                       isSpecificAdminEmail(adminId) &&
+                       incoming().keys().hasOnly(['adminId', 'isClaimed', 'version', 'updatedAtMs', 'updatedAt']) &&
+                       incoming().adminId == existing().adminId &&
+                       incoming().isClaimed == true &&
+                       incoming().version is int && incoming().version >= existing().version &&
+                       incoming().updatedAtMs is int && incoming().updatedAtMs > 0 &&
+                       incoming().updatedAt == request.time;
     }
   }
 }

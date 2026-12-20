@@ -209,8 +209,12 @@ test("Desktop Web Portal PBKDF2 admin auth enforces strength, single-use invite,
   assert.ok(validateDesktopPasswordStrength("Amirul@2026", ADMIN_AMIRUL_ID) !== null);
   assert.equal(validateDesktopPasswordStrength("BrbExecutive#91", ADMIN_AMIRUL_ID), null);
 
-  // First admin sets up password cleanly
-  const setup1 = await auth.setupInitialPassword(ADMIN_AMIRUL_ID, "BrbExecutive#91", "BrbExecutive#91");
+  // Unverified first-time setup MUST be rejected even on a fresh device
+  const unverifiedSetup1 = await auth.setupInitialPassword(ADMIN_AMIRUL_ID, "BrbExecutive#91", "BrbExecutive#91");
+  assert.equal(unverifiedSetup1.ok, false);
+
+  // First admin sets up password cleanly with verified official Google email
+  const setup1 = await auth.setupInitialPassword(ADMIN_AMIRUL_ID, "BrbExecutive#91", "BrbExecutive#91", "", "", "amirul.islam@isceb.org");
   assert.equal(setup1.ok, true);
   assert.ok(setup1.recoveryCode);
   assert.equal(await auth.getValidatedSessionAdminId(), ADMIN_AMIRUL_ID);
@@ -1367,4 +1371,44 @@ test("Desktop Web Portal never persists admin sessions and auto-logouts on close
   assert.ok(appJs.includes("ADMIN_BACKGROUND_AUTO_LOGOUT_MS"));
   assert.ok(appJs.includes("autoLogoutAdminOnExit"));
 });
+
+test("Desktop Web Portal enforces single cross-device admin password and never auto-opens New Password setup", async () => {
+  const memA = new Map();
+  const memB = new Map();
+  const makeStorage = (m) => ({
+    getItem: (k) => (m.has(k) ? m.get(k) : null),
+    setItem: (k, v) => m.set(k, v),
+    removeItem: (k) => m.delete(k)
+  });
+
+  const devA = createDesktopAdminAuthStore({ storage: makeStorage(memA) });
+  const devB = createDesktopAdminAuthStore({ storage: makeStorage(memB) });
+
+  // Unverified setup on fresh Device B is strictly blocked
+  const rogue = await devB.setupInitialPassword(ADMIN_NAFIUL_ID, "Attacker#99", "Attacker#99");
+  assert.equal(rogue.ok, false);
+
+  // Real developer sets single master password on Device A via verified Google email
+  const setupA = await devA.setupInitialPassword(ADMIN_NAFIUL_ID, "MasterKey#77", "MasterKey#77", "", "", "www.mdnafiulislam@gmail.com");
+  assert.equal(setupA.ok, true);
+  const exported = devA.exportCloudCredentialPayload(ADMIN_NAFIUL_ID);
+  assert.ok(exported && exported.saltHex && exported.hashHex);
+
+  // Cloud claim flag blocks creating another password on Device B even with verified Google email
+  devB.setCloudClaimedStatus(ADMIN_NAFIUL_ID, true);
+  const blockedReSetup = await devB.setupInitialPassword(ADMIN_NAFIUL_ID, "OtherPass#88", "OtherPass#88", "", "", "www.mdnafiulislam@gmail.com");
+  assert.equal(blockedReSetup.ok, false);
+
+  // Importing canonical cloud credential syncs the exact single password onto Device B
+  assert.equal(devB.importCloudCredentials(exported), true);
+  assert.equal((await devB.authenticate(ADMIN_NAFIUL_ID, "OtherPass#88")).ok, false);
+  assert.equal((await devB.authenticate(ADMIN_NAFIUL_ID, "MasterKey#77")).ok, true);
+
+  const appJs = fs.readFileSync("./public/desktop/app.js", "utf8");
+  assert.ok(appJs.includes("syncAdminCredentialsFromCloud"));
+  assert.ok(appJs.includes("pushAdminCloudCredentialToFirestore"));
+  assert.ok(appJs.includes('desktopAdminAuthMode === "setup" && canExplicitlySetup'));
+  assert.ok(appJs.includes("Verify Google (Sync Existing Password)"));
+});
+
 

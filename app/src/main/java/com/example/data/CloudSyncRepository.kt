@@ -1749,6 +1749,81 @@ class CloudSyncRepository(
         return cleaned.ifBlank { "id_${System.currentTimeMillis()}" }.take(128)
     }
 
+    // ==================== Cross-Device Single Admin Credential Sync ====================
+
+    suspend fun fetchAdminAuthClaimStatus(adminId: String): Result<Boolean> {
+        return try {
+            requireUserId()
+            val snap = db.collection(COLLECTION_ADMIN_AUTH_STATUS).document(adminId).get().await()
+            Result.success(snap.exists() && (snap.getBoolean("isClaimed") == true))
+        } catch (e: Exception) {
+            if (e is CancellationException) throw e
+            Result.failure(e)
+        }
+    }
+
+    suspend fun fetchAdminCloudCredential(adminId: String): Result<com.example.auth.AdminCloudCredential?> {
+        return try {
+            requireUserId()
+            val snap = db.collection(COLLECTION_ADMIN_CREDENTIALS).document(adminId).get().await()
+            if (!snap.exists()) return Result.success(null)
+            val saltHex = snap.getString("saltHex").orEmpty()
+            val hashHex = snap.getString("hashHex").orEmpty()
+            if (saltHex.length < 16 || hashHex.length < 32) return Result.success(null)
+            Result.success(
+                com.example.auth.AdminCloudCredential(
+                    adminId = snap.getString("adminId") ?: adminId,
+                    saltHex = saltHex,
+                    hashHex = hashHex,
+                    recoverySaltHex = snap.getString("recoverySaltHex").orEmpty(),
+                    recoveryHashHex = snap.getString("recoveryHashHex").orEmpty(),
+                    isClaimed = snap.getBoolean("isClaimed") ?: true,
+                    version = snap.getLong("version") ?: 1L,
+                    updatedAtMs = snap.getLong("updatedAtMs") ?: 0L
+                )
+            )
+        } catch (e: Exception) {
+            if (e is CancellationException) throw e
+            Result.failure(e)
+        }
+    }
+
+    suspend fun pushAdminCloudCredential(credential: com.example.auth.AdminCloudCredential): Result<Unit> {
+        return try {
+            requireUserId()
+            val safeId = sanitizeFirestoreId(credential.adminId)
+            val credRef = db.collection(COLLECTION_ADMIN_CREDENTIALS).document(safeId)
+            val statusRef = db.collection(COLLECTION_ADMIN_AUTH_STATUS).document(safeId)
+            val version = credential.version.coerceAtLeast(1L)
+            val updatedMs = credential.updatedAtMs.coerceAtLeast(System.currentTimeMillis())
+
+            val credPayload = mapOf(
+                "adminId" to safeId,
+                "saltHex" to credential.saltHex,
+                "hashHex" to credential.hashHex,
+                "recoverySaltHex" to credential.recoverySaltHex,
+                "recoveryHashHex" to credential.recoveryHashHex,
+                "isClaimed" to true,
+                "version" to version,
+                "updatedAtMs" to updatedMs,
+                "updatedAt" to FieldValue.serverTimestamp()
+            )
+            val statusPayload = mapOf(
+                "adminId" to safeId,
+                "isClaimed" to true,
+                "version" to version,
+                "updatedAtMs" to updatedMs,
+                "updatedAt" to FieldValue.serverTimestamp()
+            )
+            credRef.set(credPayload).await()
+            statusRef.set(statusPayload).await()
+            Result.success(Unit)
+        } catch (e: Exception) {
+            if (e is CancellationException) throw e
+            Result.failure(e)
+        }
+    }
+
     companion object {
         const val COLLECTION_USERS = "users"
         const val COLLECTION_ASSIGNMENTS = "assignments"
@@ -1762,6 +1837,8 @@ class CloudSyncRepository(
         const val COLLECTION_LESSON_FILES = "lesson_files"
         const val COLLECTION_DISCUSSIONS = "discussions"
         const val COLLECTION_REPLIES = "replies"
+        const val COLLECTION_ADMIN_CREDENTIALS = "admin_credentials"
+        const val COLLECTION_ADMIN_AUTH_STATUS = "admin_auth_status"
         const val LIVE_DOC_ID = "live"
         const val MAX_CLOUD_FILE_BYTES = 18L * 1024L * 1024L // 18 MB (48 chunks * 400KB raw <= 50 chunks & 600KB Base64 limit)
         const val CHUNK_RAW_BYTES = 400_000

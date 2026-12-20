@@ -2034,6 +2034,7 @@ async function initFirebaseSdk() {
         updateChromeBadges();
         if (user) {
           await rehydrateVerifiedAdminSession();
+          await syncAdminCredentialsFromCloud().catch(() => {});
           await warmMediaIdbKeysCache();
           syncStudentAccountToFirestore(getActiveUser()).catch(() => {});
           if (!isAdminUser() && !isGuestUser()) {
@@ -2067,6 +2068,99 @@ async function initFirebaseSdk() {
   })();
 
   return firebaseInitPromise;
+}
+
+async function pushAdminCloudCredentialToFirestore(payload) {
+  if (!payload || !payload.adminId) return false;
+  const fb = await initFirebaseSdk();
+  if (!fb || !cloudUser || !cloudUser.emailVerified) return false;
+  const expectedEmail = officialAdminEmail(payload.adminId);
+  if (!expectedEmail || String(cloudUser.email || "").trim().toLowerCase() !== expectedEmail.toLowerCase()) {
+    return false;
+  }
+  try {
+    const { doc, setDoc, serverTimestamp } = fb.fsMod;
+    const version = Math.max(1, Number(payload.version || 1));
+    const updatedAtMs = Math.max(1, Number(payload.updatedAtMs || Date.now()));
+    await setDoc(doc(fb.db, "admin_credentials", payload.adminId), {
+      adminId: payload.adminId,
+      saltHex: payload.saltHex,
+      hashHex: payload.hashHex,
+      recoverySaltHex: payload.recoverySaltHex || "",
+      recoveryHashHex: payload.recoveryHashHex || "",
+      isClaimed: true,
+      version,
+      updatedAtMs,
+      updatedAt: serverTimestamp()
+    });
+    await setDoc(doc(fb.db, "admin_auth_status", payload.adminId), {
+      adminId: payload.adminId,
+      isClaimed: true,
+      version,
+      updatedAtMs,
+      updatedAt: serverTimestamp()
+    });
+    desktopAdminAuth.setCloudClaimedStatus(payload.adminId, true);
+    return true;
+  } catch (err) {
+    console.warn("Could not sync admin credential to Firestore:", err?.message || err);
+    return false;
+  }
+}
+
+async function syncAdminCredentialsFromCloud() {
+  const fb = await initFirebaseSdk();
+  if (!fb || !cloudUser) return false;
+  let updated = false;
+  try {
+    const { doc, getDoc } = fb.fsMod;
+    const verifiedEmail = cloudUser.emailVerified ? String(cloudUser.email || "").trim().toLowerCase() : "";
+    for (const adminId of ORDERED_ADMIN_IDS) {
+      try {
+        const statusSnap = await getDoc(doc(fb.db, "admin_auth_status", adminId));
+        const isClaimed = statusSnap.exists() && statusSnap.data()?.isClaimed === true;
+        desktopAdminAuth.setCloudClaimedStatus(adminId, isClaimed);
+        updated = true;
+      } catch (_) {}
+
+      const expectedEmail = officialAdminEmail(adminId).toLowerCase();
+      if (verifiedEmail && expectedEmail && verifiedEmail === expectedEmail) {
+        try {
+          const credSnap = await getDoc(doc(fb.db, "admin_credentials", adminId));
+          if (credSnap.exists()) {
+            const d = credSnap.data();
+            if (d && d.saltHex && d.hashHex) {
+              const imported = desktopAdminAuth.importCloudCredentials({
+                adminId: d.adminId || adminId,
+                saltHex: d.saltHex,
+                hashHex: d.hashHex,
+                recoverySaltHex: d.recoverySaltHex || "",
+                recoveryHashHex: d.recoveryHashHex || "",
+                isClaimed: true,
+                version: Number(d.version || 1),
+                updatedAtMs: Number(d.updatedAtMs || 0)
+              });
+              if (imported) updated = true;
+            }
+          } else {
+            const localPayload = desktopAdminAuth.exportCloudCredentialPayload(adminId);
+            if (localPayload) {
+              await pushAdminCloudCredentialToFirestore(localPayload);
+              updated = true;
+            }
+          }
+        } catch (err) {
+          console.warn("Admin credential read failed:", err?.message || err);
+        }
+      }
+    }
+    if (updated && state.activeView === "admin") {
+      render();
+    }
+    return updated;
+  } catch (_) {
+    return false;
+  }
 }
 
 async function syncStudentClassProgressToFirestore(classId) {
@@ -2312,6 +2406,7 @@ async function signInWithGoogleCloud() {
     const cred = await fb.authMod.signInWithPopup(fb.auth, provider);
     cloudUser = cred.user;
     if (state.activeView === "admin") {
+      await syncAdminCredentialsFromCloud().catch(() => {});
       showToast(`Google verified as ${cred.user.email}`);
       updateChromeBadges();
       render();
@@ -5690,8 +5785,16 @@ function renderAdmin() {
 
   if (!isAdminUser()) {
     const chosenSummary = summaries.find((s) => s.adminId === selectedLoginAdminId) || summaries[0];
-    const effectiveMode = !chosenSummary.configured ? "setup" : (desktopAdminAuthMode === "reset" ? "reset" : "login");
-    const needsInvite = anyConfigured && !chosenSummary.configured;
+    // FAIL-CLOSED: Always default to single-field Password Sign In on every device.
+    // Never auto-open "New Password / Set Password" when local storage is empty.
+    const canExplicitlySetup = !chosenSummary.lockedAccount && chosenSummary.isCloudClaimed === false;
+    const effectiveMode =
+      desktopAdminAuthMode === "setup" && canExplicitlySetup
+        ? "setup"
+        : desktopAdminAuthMode === "reset"
+          ? "reset"
+          : "login";
+    const needsInvite = anyConfigured && !chosenSummary.lockedAccount;
     const isSameOtpTarget = adminOtpState.targetAdminId === chosenSummary.adminId;
     const isPhoneVerified =
       isSameOtpTarget &&
@@ -5714,7 +5817,7 @@ function renderAdmin() {
           <span class="badge badge-navy">ISCEB Administrator Portal</span>
           <h2 style="margin: 8px 0 4px; color: var(--navy);">Select Administrator Account</h2>
           <p style="margin: 0 0 12px; color: var(--muted); font-size: 12.5px;">
-            Zero hardcoded passcodes. Verify your official Google account (Free • No Card) or official mobile SMS OTP to set your private PBKDF2 password.
+            Protected single-password login across all devices. Creating a new password on another device is disabled once an account is claimed.
           </p>
           <div id="desktopAdminOrderList" style="display: grid; gap: 10px;">
             ${summaries
@@ -5731,7 +5834,7 @@ function renderAdmin() {
                       <div style="font-size: 11.5px; color: var(--muted);">${escapeHtml(adm.subRole)}</div>
                       <div style="font-size: 11px; font-weight: 700; color: var(--navy); margin-top: 2px;">Registered SMS: ${escapeHtml(maskedHint)}</div>
                     </div>
-                    <span class="badge ${adm.configured ? "badge-ok" : "badge-warn"}">${adm.configured ? "Active" : "Setup Required"}</span>
+                    <span class="badge ${adm.lockedAccount ? "badge-ok" : "badge-navy"}">${adm.lockedAccount ? "Active" : "Locked"}</span>
                   </div>
                 `;
               })
@@ -5777,6 +5880,7 @@ function renderAdmin() {
                       <input type="password" id="deskSetupConfirmPw" class="input" autocomplete="new-password" ${setupUnlocked || needsInvite ? "" : "disabled"} required />
                     </label>
                     <button type="submit" class="btn btn-gold" ${setupUnlocked || needsInvite ? "" : "disabled"}>Configure Password & Sign In</button>
+                    <button type="button" class="btn btn-outline" data-action="set-admin-auth-mode" data-mode="login">Back to Password Sign In</button>
                   </form>
                 </div>`
               : effectiveMode === "reset"
@@ -5825,9 +5929,36 @@ function renderAdmin() {
                     <label style="font-size: 12px; font-weight: 700;">Administrator Password
                       <input type="password" id="deskLoginPw" class="input" value="" autocomplete="current-password" required />
                     </label>
+                    ${
+                      !chosenSummary.configured
+                        ? `<div style="padding: 10px; border-radius: 10px; background: ${cloudEmailMatches ? "#ECFDF5" : "#F8FAFC"}; border: 1px solid ${cloudEmailMatches ? "#86EFAC" : "#CBD5E1"}; display: grid; gap: 8px;">
+                            <div style="font-size: 12px; font-weight: 700; color: ${cloudEmailMatches ? "#166534" : "#334155"};">
+                              ${
+                                chosenSummary.isCloudClaimed === true && cloudEmailMatches
+                                  ? "Cloud account verified. Enter your existing single password above."
+                                  : chosenSummary.isCloudClaimed === true
+                                    ? `This account is already locked with a password. Verify with Google (${escapeHtml(chosenEmail)}) once on this device to sync your existing password.`
+                                    : chosenSummary.isCloudClaimed === false
+                                      ? `No cloud password found yet for ${escapeHtml(chosenSummary.fullName)}.`
+                                      : `New device detected. Verify with Google (${escapeHtml(chosenEmail)}) once to sync your existing password.`
+                              }
+                            </div>
+                            ${
+                              !cloudEmailMatches
+                                ? `<button type="button" class="btn btn-outline btn-sm" id="deskAdminVerifyGoogleBtn" data-action="trigger-google-auth">Verify Google (Sync Existing Password)</button>`
+                                : ""
+                            }
+                            ${
+                              canExplicitlySetup
+                                ? `<button type="button" class="btn btn-gold btn-sm" data-action="set-admin-auth-mode" data-mode="setup">First-Time Password Setup</button>`
+                                : ""
+                            }
+                          </div>`
+                        : ""
+                    }
                     <div style="display: flex; gap: 8px; flex-wrap: wrap;">
                       <button type="submit" class="btn btn-primary">Verify & Sign In</button>
-                      <button type="button" class="btn btn-outline" data-action="set-admin-auth-mode" data-mode="reset">Reset / Format Password (SMS OTP)</button>
+                      <button type="button" class="btn btn-outline" data-action="set-admin-auth-mode" data-mode="reset">Reset / Format Password (Google / SMS OTP)</button>
                     </div>
                   </form>`
           }
@@ -8021,9 +8152,10 @@ function setupListeners() {
         adminOtpState.targetAdminId === selectedLoginAdminId ? adminOtpState.verifiedPhoneE164 : "";
       desktopAdminAuth
         .setupInitialPassword(selectedLoginAdminId, pw, confirmPw, invite, verifiedOtpPhone, verifiedEmail)
-        .then((res) => {
+        .then(async (res) => {
           if (res.ok) {
             verifiedAdminSessionId = res.adminId;
+            await pushAdminCloudCredentialToFirestore(desktopAdminAuth.exportCloudCredentialPayload(res.adminId));
             lastIssuedSecretNotice = `One-Time Recovery Key (save securely): ${res.recoveryCode}`;
             resetDesktopAdminOtpState();
             showToast(res.message);
@@ -8035,7 +8167,11 @@ function setupListeners() {
     } else if (e.target.id === "desktopAdminLoginForm") {
       e.preventDefault();
       const pw = document.getElementById("deskLoginPw").value;
-      desktopAdminAuth.authenticate(selectedLoginAdminId, pw).then((res) => {
+      const runAuth = async () => {
+        if (!desktopAdminAuth.isAdminConfigured(selectedLoginAdminId) && cloudUser?.emailVerified) {
+          await syncAdminCredentialsFromCloud().catch(() => {});
+        }
+        const res = await desktopAdminAuth.authenticate(selectedLoginAdminId, pw);
         if (res.ok) {
           verifiedAdminSessionId = res.adminId;
           lastIssuedSecretNotice = "";
@@ -8048,7 +8184,8 @@ function setupListeners() {
           showToast(res.error, true);
         }
         render();
-      });
+      };
+      runAuth();
     } else if (e.target.id === "desktopAdminResetForm") {
       e.preventDefault();
       const rec = document.getElementById("deskResetRecoveryCode")?.value || "";
@@ -8066,9 +8203,10 @@ function setupListeners() {
           cpw,
           verifiedOtpPhone
         )
-        .then((res) => {
+        .then(async (res) => {
           if (res.ok) {
             verifiedAdminSessionId = res.adminId;
+            await pushAdminCloudCredentialToFirestore(desktopAdminAuth.exportCloudCredentialPayload(res.adminId));
             lastIssuedSecretNotice = `New One-Time Recovery Key: ${res.recoveryCode}`;
             desktopAdminAuthMode = "login";
             resetDesktopAdminOtpState();
@@ -8094,8 +8232,9 @@ function setupListeners() {
       const curPw = document.getElementById("deskChangeCurrentPw").value;
       const newPw = document.getElementById("deskChangeNewPw").value;
       const conPw = document.getElementById("deskChangeConfirmPw").value;
-      desktopAdminAuth.changeOwnPassword(user.id, curPw, newPw, conPw).then((res) => {
+      desktopAdminAuth.changeOwnPassword(user.id, curPw, newPw, conPw).then(async (res) => {
         if (res.ok) {
+          await pushAdminCloudCredentialToFirestore(desktopAdminAuth.exportCloudCredentialPayload(user.id));
           lastIssuedSecretNotice = `New One-Time Recovery Key: ${res.recoveryCode}`;
           showToast(res.message);
         } else {

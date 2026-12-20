@@ -180,10 +180,9 @@ fun AdminLoginDialog(
     var selectedAdminId by remember { mutableStateOf(AdminAuthManager.ADMIN_AMIRUL_ID) }
     val selectedSummary = orderedAdmins.find { it.adminId == selectedAdminId } ?: orderedAdmins.first()
 
-    var mode by remember(selectedAdminId, selectedSummary.status) {
-        mutableStateOf(
-            if (selectedSummary.status == AdminAccountStatus.ACTIVE) AdminAuthMode.SIGN_IN else AdminAuthMode.SETUP
-        )
+    // Always default to single-field Password Sign In on every device (never auto-open New Password setup).
+    var mode by remember(selectedAdminId) {
+        mutableStateOf(AdminAuthMode.SIGN_IN)
     }
 
     // Security guarantee: never prefill passwords or autofill upon selecting an admin card.
@@ -271,7 +270,7 @@ fun AdminLoginDialog(
                     val isFounder = admin.adminId == AdminAuthManager.ADMIN_AMIRUL_ID
                     val drawableRes = if (isFounder) R.drawable.img_admin_amirul else R.drawable.img_admin_nafiul
                     val testTagName = if (isFounder) "card_select_admin_2" else "card_select_admin_1"
-                    val isConfigured = admin.status == AdminAccountStatus.ACTIVE
+                    val isConfigured = admin.hasLocalPassword || admin.isCloudClaimed == true
 
                     val accentColor = if (isFounder) GoldMetallic else DevRoyalTeal
                     val cardTint = if (isFounder) Color(0xFFFFFDF7) else DevRoyalTealBg
@@ -335,13 +334,13 @@ fun AdminLoginDialog(
                                 Box(
                                     modifier = Modifier
                                         .clip(RoundedCornerShape(6.dp))
-                                        .background(if (isConfigured) Color(0xFFDCFCE7) else Color(0xFFFEF3C7))
+                                        .background(if (isConfigured) Color(0xFFDCFCE7) else Color(0xFFEFF6FF))
                                         .padding(horizontal = 6.dp, vertical = 2.dp)
                                 ) {
                                     Text(
-                                        text = if (isConfigured) "ACTIVE" else "SETUP",
+                                        text = if (isConfigured) "ACTIVE" else "LOCKED",
                                         fontWeight = FontWeight.Bold,
-                                        color = if (isConfigured) SuccessGreen else GoldDark,
+                                        color = if (isConfigured) SuccessGreen else NavyPrimary,
                                         fontSize = 8.5.sp
                                     )
                                 }
@@ -411,6 +410,80 @@ fun AdminLoginDialog(
                                 unfocusedBorderColor = Color(0xFFCFD9E5)
                             )
                         )
+                        if (!selectedSummary.hasLocalPassword) {
+                            Spacer(modifier = Modifier.height(8.dp))
+                            Column(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clip(RoundedCornerShape(8.dp))
+                                    .background(if (isGoogleMatch) Color(0xFFECFDF5) else Color(0xFFF8FAFC))
+                                    .border(
+                                        width = 1.dp,
+                                        color = if (isGoogleMatch) SuccessGreen.copy(alpha = 0.45f) else Color(0xFFCBD5E1),
+                                        shape = RoundedCornerShape(8.dp)
+                                    )
+                                    .padding(10.dp),
+                                verticalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                Text(
+                                    text = when {
+                                        selectedSummary.isCloudClaimed == true && isGoogleMatch ->
+                                            "Cloud account verified. Enter your existing single password above."
+                                        selectedSummary.isCloudClaimed == true ->
+                                            "This account is already locked with a password. Verify with Google (${selectedSummary.email}) once on this device to sync your existing password."
+                                        selectedSummary.isCloudClaimed == false ->
+                                            "No cloud password found yet for ${selectedSummary.fullName}."
+                                        else ->
+                                            "New device detected. Verify with Google (${selectedSummary.email}) once to sync your existing password."
+                                    },
+                                    color = if (isGoogleMatch) Color(0xFF166534) else Color(0xFF334155),
+                                    fontSize = 10.5.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    lineHeight = 14.sp
+                                )
+                                if (!isGoogleMatch) {
+                                    OutlinedButton(
+                                        onClick = onTriggerGoogleSignIn,
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .heightIn(min = 48.dp)
+                                            .testTag("btn_admin_verify_google")
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Default.Verified,
+                                            contentDescription = null,
+                                            tint = GoldDark,
+                                            modifier = Modifier.size(16.dp)
+                                        )
+                                        Spacer(modifier = Modifier.width(6.dp))
+                                        Text(
+                                            text = "Verify Google to Sync Existing Password",
+                                            fontSize = 11.sp,
+                                            fontWeight = FontWeight.Bold,
+                                            color = NavyPrimary
+                                        )
+                                    }
+                                }
+                                if (selectedSummary.isCloudClaimed == false) {
+                                    TextButton(
+                                        onClick = {
+                                            mode = AdminAuthMode.SETUP
+                                            authError = null
+                                        },
+                                        modifier = Modifier
+                                            .heightIn(min = 48.dp)
+                                            .testTag("btn_admin_open_setup")
+                                    ) {
+                                        Text(
+                                            text = "First-Time Password Setup (Verified Identity Required)",
+                                            fontSize = 10.5.sp,
+                                            fontWeight = FontWeight.Bold,
+                                            color = NavyPrimary
+                                        )
+                                    }
+                                }
+                            }
+                        }
                         Row(
                             modifier = Modifier.fillMaxWidth(),
                             horizontalArrangement = Arrangement.End
@@ -428,7 +501,7 @@ fun AdminLoginDialog(
                                     .testTag("btn_admin_forgot_password")
                             ) {
                                 Text(
-                                    text = "Reset / Format Password (SMS OTP)",
+                                    text = "Reset / Format Password (Google / SMS OTP)",
                                     fontSize = 11.sp,
                                     color = GoldDark,
                                     fontWeight = FontWeight.SemiBold
@@ -556,6 +629,12 @@ fun AdminLoginDialog(
                                 .testTag("input_admin_confirm_password"),
                             colors = OutlinedTextFieldDefaults.colors(focusedBorderColor = GoldMetallic)
                         )
+                        TextButton(
+                            onClick = { mode = AdminAuthMode.SIGN_IN; authError = null },
+                            modifier = Modifier.heightIn(min = 48.dp)
+                        ) {
+                            Text("Back to Password Sign In", fontSize = 11.sp, color = NavyPrimary)
+                        }
                     }
 
                     AdminAuthMode.RECOVER -> {

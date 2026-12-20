@@ -26,7 +26,21 @@ data class AdminAuthSummary(
     val hasPendingSetupInvite: Boolean,
     val failedAttempts: Int,
     val lockoutRemainingSeconds: Long,
-    val officialPhoneE164: String = ""
+    val officialPhoneE164: String = "",
+    val isCloudClaimed: Boolean? = null,
+    val credentialVersion: Long = 0L,
+    val hasLocalPassword: Boolean = false
+)
+
+data class AdminCloudCredential(
+    val adminId: String,
+    val saltHex: String,
+    val hashHex: String,
+    val recoverySaltHex: String,
+    val recoveryHashHex: String,
+    val isClaimed: Boolean = true,
+    val version: Long = 1L,
+    val updatedAtMs: Long = 0L
 )
 
 sealed class AdminAuthResult {
@@ -71,10 +85,18 @@ class AdminAuthManager(
     @Volatile private var activeSessionMac: String? = null
     @Volatile private var activeSessionExpiresAt: Long = 0L
 
+    private val cloudClaimedCache = mutableMapOf<String, Boolean>()
+
     init {
         migrateLegacyPreOtpCredentialsIfNeeded()
         // Always purge any persisted admin session on startup so closing/reopening auto-logs out admins.
         clearPersistedSessionFromPrefs()
+        // Load any previously confirmed cloud-claimed flags (sticky lock: never forget a claimed account).
+        for (id in listOf(ADMIN_AMIRUL_ID, ADMIN_NAFIUL_ID)) {
+            if (prefs.getBoolean(keyCloudClaimed(id), false)) {
+                cloudClaimedCache[id] = true
+            }
+        }
     }
 
     private fun migrateLegacyPreOtpCredentialsIfNeeded() {
@@ -91,6 +113,8 @@ class AdminAuthManager(
                     .remove(keyInviteExpires(id))
                     .remove(keyFailedAttempts(id))
                     .remove(keyLockoutUntil(id))
+                    .remove(keyVersion(id))
+                    .remove(keyUpdatedAtMs(id))
             }
             editor.remove(KEY_SESSION_ADMIN_ID)
                 .remove(KEY_SESSION_TOKEN)
@@ -115,6 +139,83 @@ class AdminAuthManager(
         return !hash.isNullOrBlank() && expiresAt > timeProvider()
     }
 
+    fun setCloudClaimedStatus(adminId: String, isClaimed: Boolean) {
+        if (adminId !in getOrderedAdminIds()) return
+        synchronized(cloudClaimedCache) {
+            cloudClaimedCache[adminId] = isClaimed
+        }
+        if (isClaimed) {
+            prefs.edit().putBoolean(keyCloudClaimed(adminId), true).apply()
+        }
+    }
+
+    fun getCloudClaimedStatus(adminId: String): Boolean? {
+        synchronized(cloudClaimedCache) {
+            cloudClaimedCache[adminId]?.let { return it }
+        }
+        return if (prefs.getBoolean(keyCloudClaimed(adminId), false)) true else null
+    }
+
+    fun getCredentialVersion(adminId: String): Long {
+        return prefs.getLong(keyVersion(adminId), 0L)
+    }
+
+    fun exportCloudCredentialPayload(adminId: String): AdminCloudCredential? {
+        if (adminId !in getOrderedAdminIds() || !hasCredentials(adminId)) return null
+        val saltHex = prefs.getString(keySalt(adminId), null).orEmpty()
+        val hashHex = prefs.getString(keyHash(adminId), null).orEmpty()
+        if (saltHex.length < 16 || hashHex.length < 32) return null
+        val recSalt = prefs.getString(keyRecoverySalt(adminId), null).orEmpty()
+        val recHash = prefs.getString(keyRecoveryHash(adminId), null).orEmpty()
+        val version = prefs.getLong(keyVersion(adminId), 1L).coerceAtLeast(1L)
+        val updatedAtMs = prefs.getLong(keyUpdatedAtMs(adminId), timeProvider()).coerceAtLeast(1L)
+        return AdminCloudCredential(
+            adminId = adminId,
+            saltHex = saltHex,
+            hashHex = hashHex,
+            recoverySaltHex = recSalt,
+            recoveryHashHex = recHash,
+            isClaimed = true,
+            version = version,
+            updatedAtMs = updatedAtMs
+        )
+    }
+
+    /**
+     * Imports the single canonical salted PBKDF2 credential from Firestore onto this device.
+     * Replaces any missing, older, or conflicting local hash so every device shares one password.
+     */
+    fun importCloudCredentials(credential: AdminCloudCredential): Boolean {
+        val adminId = credential.adminId
+        if (adminId !in getOrderedAdminIds()) return false
+        if (credential.saltHex.length < 16 || credential.hashHex.length < 32) return false
+        val localVersion = prefs.getLong(keyVersion(adminId), 0L)
+        val localHash = prefs.getString(keyHash(adminId), null).orEmpty()
+        val incomingVersion = credential.version.coerceAtLeast(1L)
+        setCloudClaimedStatus(adminId, true)
+        if (incomingVersion < localVersion && localHash.isNotBlank()) {
+            return false
+        }
+        val hashChanged = localHash != credential.hashHex
+        val updatedMs = if (credential.updatedAtMs > 0L) credential.updatedAtMs else timeProvider()
+        prefs.edit()
+            .putString(keySalt(adminId), credential.saltHex)
+            .putString(keyHash(adminId), credential.hashHex)
+            .putString(keyRecoverySalt(adminId), credential.recoverySaltHex)
+            .putString(keyRecoveryHash(adminId), credential.recoveryHashHex)
+            .putLong(keyVersion(adminId), incomingVersion)
+            .putLong(keyUpdatedAtMs(adminId), updatedMs)
+            .putBoolean(keyCloudClaimed(adminId), true)
+            .putInt(keyFailedAttempts(adminId), 0)
+            .putLong(keyLockoutUntil(adminId), 0L)
+            .apply()
+        clearInvite(adminId)
+        if (hashChanged && activeSessionAdminId == adminId) {
+            clearSession()
+        }
+        return true
+    }
+
     fun getAdminSummaries(): List<AdminAuthSummary> {
         val now = timeProvider()
         return listOf(
@@ -126,11 +227,18 @@ class AdminAuthManager(
                 organization = "Head of Supply Chain Management at BRB Group",
                 email = "amirul.islam@isceb.org",
                 mobileNumber = officialPhoneDisplay(ADMIN_AMIRUL_ID),
-                status = if (hasCredentials(ADMIN_AMIRUL_ID)) AdminAccountStatus.ACTIVE else AdminAccountStatus.PENDING_SETUP,
+                status = if (hasCredentials(ADMIN_AMIRUL_ID) || getCloudClaimedStatus(ADMIN_AMIRUL_ID) == true) {
+                    AdminAccountStatus.ACTIVE
+                } else {
+                    AdminAccountStatus.PENDING_SETUP
+                },
                 hasPendingSetupInvite = hasActiveInviteFor(ADMIN_AMIRUL_ID),
                 failedAttempts = prefs.getInt(keyFailedAttempts(ADMIN_AMIRUL_ID), 0),
                 lockoutRemainingSeconds = remainingLockoutSeconds(ADMIN_AMIRUL_ID, now),
-                officialPhoneE164 = officialPhoneE164(ADMIN_AMIRUL_ID)
+                officialPhoneE164 = officialPhoneE164(ADMIN_AMIRUL_ID),
+                isCloudClaimed = getCloudClaimedStatus(ADMIN_AMIRUL_ID),
+                credentialVersion = getCredentialVersion(ADMIN_AMIRUL_ID),
+                hasLocalPassword = hasCredentials(ADMIN_AMIRUL_ID)
             ),
             AdminAuthSummary(
                 adminId = ADMIN_NAFIUL_ID,
@@ -140,20 +248,27 @@ class AdminAuthManager(
                 organization = "ISCEB App Engineering",
                 email = "www.mdnafiulislam@gmail.com",
                 mobileNumber = officialPhoneDisplay(ADMIN_NAFIUL_ID),
-                status = if (hasCredentials(ADMIN_NAFIUL_ID)) AdminAccountStatus.ACTIVE else AdminAccountStatus.PENDING_SETUP,
+                status = if (hasCredentials(ADMIN_NAFIUL_ID) || getCloudClaimedStatus(ADMIN_NAFIUL_ID) == true) {
+                    AdminAccountStatus.ACTIVE
+                } else {
+                    AdminAccountStatus.PENDING_SETUP
+                },
                 hasPendingSetupInvite = hasActiveInviteFor(ADMIN_NAFIUL_ID),
                 failedAttempts = prefs.getInt(keyFailedAttempts(ADMIN_NAFIUL_ID), 0),
                 lockoutRemainingSeconds = remainingLockoutSeconds(ADMIN_NAFIUL_ID, now),
-                officialPhoneE164 = officialPhoneE164(ADMIN_NAFIUL_ID)
+                officialPhoneE164 = officialPhoneE164(ADMIN_NAFIUL_ID),
+                isCloudClaimed = getCloudClaimedStatus(ADMIN_NAFIUL_ID),
+                credentialVersion = getCredentialVersion(ADMIN_NAFIUL_ID),
+                hasLocalPassword = hasCredentials(ADMIN_NAFIUL_ID)
             )
         )
     }
 
     /**
-     * Completes first-time onboarding for an admin account:
-     * - When NO admin exists on the device yet, either authorized admin can initialize their own strong password.
-     * - Once any admin exists, setting up the second admin requires EITHER a verified Firebase Phone OTP
-     *   for that admin's fixed official number OR a valid single-use invite token issued by the active admin.
+     * Completes one-time initial onboarding for an unclaimed admin account.
+     * FAIL-CLOSED: ALWAYS requires verified official Google Sign-In, verified official SMS OTP,
+     * or a valid single-use invite token issued by an active admin. Never allows unverified creation,
+     * and never allows overwriting an account already claimed locally or in cloud.
      */
     fun setupInitialPassword(
         adminId: String,
@@ -166,8 +281,10 @@ class AdminAuthManager(
         if (adminId !in getOrderedAdminIds()) {
             return AdminAuthResult.Failure("Unknown administrator account.")
         }
-        if (hasCredentials(adminId)) {
-            return AdminAuthResult.Failure("This administrator already has an active password configured.")
+        if (hasCredentials(adminId) || getCloudClaimedStatus(adminId) == true) {
+            return AdminAuthResult.Failure(
+                "This administrator account is already locked with a password. Enter your existing password to sign in."
+            )
         }
         val expectedE164 = officialPhoneE164(adminId)
         val expectedEmail = officialEmail(adminId)
@@ -182,11 +299,11 @@ class AdminAuthManager(
         val googleVerified = googleProvided &&
             expectedEmail.isNotBlank() &&
             verifiedGoogleEmail.trim().equals(expectedEmail, ignoreCase = true)
-        if (isAnyAdminConfigured() && !phoneVerified && !googleVerified) {
+        if (!phoneVerified && !googleVerified) {
             val trimmedInvite = setupInviteToken.trim()
             if (trimmedInvite.isBlank()) {
                 return AdminAuthResult.Failure(
-                    "Verify with Google ($expectedEmail), SMS OTP (${officialPhoneDisplay(adminId)}), or enter a single-use setup invite code."
+                    "Identity verification required: verify with Google ($expectedEmail), SMS OTP (${officialPhoneDisplay(adminId)}), or a valid single-use setup invite code."
                 )
             }
             val expectedHash = prefs.getString(keyInviteHash(adminId), null)
@@ -194,7 +311,7 @@ class AdminAuthManager(
             val expiresAt = prefs.getLong(keyInviteExpires(adminId), 0L)
             if (expectedHash.isNullOrBlank() || saltHex.isNullOrBlank() || expiresAt <= timeProvider()) {
                 clearInvite(adminId)
-                return AdminAuthResult.Failure("Setup invite token is missing or expired. Generate a fresh invite from an active admin or verify via Google / SMS OTP.")
+                return AdminAuthResult.Failure("Setup invite token is missing or expired. Verify via Google ($expectedEmail) or SMS OTP.")
             }
             if (!verifySecret(trimmedInvite, saltHex, expectedHash)) {
                 return AdminAuthResult.Failure("Invalid single-use setup invite code.")
@@ -273,7 +390,14 @@ class AdminAuthManager(
             )
         }
         if (!hasCredentials(adminId)) {
-            return AdminAuthResult.Failure("Admin password has not been set up yet. Complete First-Time Setup first.")
+            val expectedEmail = officialEmail(adminId)
+            return AdminAuthResult.Failure(
+                if (getCloudClaimedStatus(adminId) == true) {
+                    "This account is already locked with a password on another device. Verify with Google ($expectedEmail) once on this device to sync your existing password."
+                } else {
+                    "Verify with your official Google account ($expectedEmail) once on this device to check and sync your password."
+                }
+            )
         }
         if (password.isEmpty()) {
             return AdminAuthResult.Failure("Enter your administrator password.")
@@ -366,8 +490,8 @@ class AdminAuthManager(
         confirmPassword: String,
         verifiedPhoneNumber: String? = null
     ): AdminAuthResult {
-        if (!hasCredentials(adminId)) {
-            return AdminAuthResult.Failure("This admin account has not completed initial setup yet.")
+        if (!hasCredentials(adminId) && getCloudClaimedStatus(adminId) != true) {
+            return AdminAuthResult.Failure("Verify with your official Google account or SMS OTP first.")
         }
         val officialEmail = when (adminId) {
             ADMIN_AMIRUL_ID -> "amirul.islam@isceb.org"
@@ -526,11 +650,16 @@ class AdminAuthManager(
         val recoverySalt = generateRandomBytes(SALT_BYTES)
         val recoveryHashHex = pbkdf2Hex(recoveryCode.toCharArray(), recoverySalt)
 
+        val nextVersion = prefs.getLong(keyVersion(adminId), 0L) + 1L
+        val nowMs = timeProvider()
+
         prefs.edit()
             .putString(keySalt(adminId), bytesToHex(salt))
             .putString(keyHash(adminId), hashHex)
             .putString(keyRecoverySalt(adminId), bytesToHex(recoverySalt))
             .putString(keyRecoveryHash(adminId), recoveryHashHex)
+            .putLong(keyVersion(adminId), nextVersion)
+            .putLong(keyUpdatedAtMs(adminId), nowMs)
             .putInt(keyFailedAttempts(adminId), 0)
             .putLong(keyLockoutUntil(adminId), 0L)
             .apply()
@@ -684,6 +813,9 @@ class AdminAuthManager(
     private fun keyInviteExpires(adminId: String) = "admin_auth_invite_expires_$adminId"
     private fun keyFailedAttempts(adminId: String) = "admin_auth_failed_$adminId"
     private fun keyLockoutUntil(adminId: String) = "admin_auth_lockout_$adminId"
+    private fun keyVersion(adminId: String) = "admin_auth_version_$adminId"
+    private fun keyUpdatedAtMs(adminId: String) = "admin_auth_updated_at_$adminId"
+    private fun keyCloudClaimed(adminId: String) = "admin_auth_cloud_claimed_$adminId"
 
     companion object {
         const val ADMIN_AMIRUL_ID = "admin-2"

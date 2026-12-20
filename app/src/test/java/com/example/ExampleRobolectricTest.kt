@@ -389,11 +389,20 @@ class ExampleRobolectricTest {
         assertFalse(repository.isAdminLoggedIn.value)
         assertEquals("guest-unauthenticated", repository.currentUser.value.id)
 
-        // Proper per-admin cryptographic setup & verification: Amirul 1st, then single-use invite for Nafiul
-        val setupAmirul = repository.adminAuthManager.setupInitialPassword(
+        // Unverified first-time setup MUST be rejected even on a fresh device
+        val unverifiedAmirul = repository.adminAuthManager.setupInitialPassword(
             adminId = "admin-2",
             newPassword = "BrbExecutive#91",
             confirmPassword = "BrbExecutive#91"
+        )
+        assertTrue(unverifiedAmirul is com.example.auth.AdminAuthResult.Failure)
+
+        // Proper per-admin cryptographic setup & verification: Amirul 1st (with verified Google email), then single-use invite for Nafiul
+        val setupAmirul = repository.adminAuthManager.setupInitialPassword(
+            adminId = "admin-2",
+            newPassword = "BrbExecutive#91",
+            confirmPassword = "BrbExecutive#91",
+            verifiedGoogleEmail = "amirul.islam@isceb.org"
         )
         assertTrue(setupAmirul is com.example.auth.AdminAuthResult.Authenticated)
         assertNotNull(repository.activateVerifiedAdminSession("admin-2"))

@@ -1,7 +1,7 @@
 package com.example.ui.components
 
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -13,13 +13,10 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import com.example.ui.icons.ChevronRight
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Edit
-import com.example.ui.icons.Schedule
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.Icon
@@ -31,20 +28,19 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.model.CourseModule
+import com.example.ui.icons.Schedule
 import com.example.ui.theme.DangerRed
 import com.example.ui.theme.GoldDark
 import com.example.ui.theme.GoldMetallic
-import com.example.ui.theme.GoldSoft
-import com.example.ui.theme.NavyDark
 import com.example.ui.theme.NavyPrimary
-import com.example.ui.theme.NavySecondary
-import com.example.ui.theme.NavySurface
 
 @Composable
 fun ModuleCard(
@@ -59,97 +55,132 @@ fun ModuleCard(
 ) {
     val progressRatio = if (totalClasses > 0) completedClasses.toFloat() / totalClasses else 0f
     val isAllCompleted = totalClasses > 0 && completedClasses == totalClasses
+    val completedTeal = Color(0xFF0F766E)
+    val cardShape = RoundedCornerShape(16.dp)
 
     Card(
         modifier = modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(16.dp))
+            .clip(cardShape)
             .clickable { onClick() }
             .testTag("module_card_${module.id}"),
-        colors = CardDefaults.cardColors(
-            containerColor = Color.White
-        ),
+        shape = cardShape,
+        colors = CardDefaults.cardColors(containerColor = Color.White),
+        border = BorderStroke(1.dp, Color(0xFFD8E3F2)),
         elevation = CardDefaults.cardElevation(defaultElevation = 2.dp)
     ) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(16.dp)
+                .padding(14.dp)
         ) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween
+                horizontalArrangement = Arrangement.spacedBy(12.dp)
             ) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    modifier = Modifier.weight(1f)
+                // Tall Deep Navy Badge: Module + Gold Numeral
+                Box(
+                    modifier = Modifier
+                        .size(width = 60.dp, height = 58.dp)
+                        .clip(RoundedCornerShape(13.dp))
+                        .background(
+                            Brush.verticalGradient(
+                                listOf(Color(0xFF071D3C), Color(0xFF103261))
+                            )
+                        ),
+                    contentAlignment = Alignment.Center
                 ) {
-                    // Module Number Badge
-                    Box(
-                        modifier = Modifier
-                            .size(36.dp)
-                            .clip(RoundedCornerShape(10.dp))
-                            .background(NavyPrimary),
-                        contentAlignment = Alignment.Center
-                    ) {
+                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                        Text(
+                            text = "MODULE",
+                            color = Color(0xFFDCE8F8),
+                            fontWeight = FontWeight.Bold,
+                            fontSize = 9.sp,
+                            letterSpacing = 0.5.sp
+                        )
                         Text(
                             text = String.format("%02d", module.number),
-                            style = MaterialTheme.typography.titleSmall.copy(
-                                fontWeight = FontWeight.Bold,
-                                color = GoldMetallic,
-                                fontSize = 14.sp
-                            )
+                            color = Color(0xFFF2CB5D),
+                            fontWeight = FontWeight.ExtraBold,
+                            fontSize = 20.sp,
+                            lineHeight = 22.sp
                         )
                     }
+                }
 
-                    Spacer(modifier = Modifier.width(10.dp))
-
-                    // Category Pill
-                    Box(
-                        modifier = Modifier
-                            .clip(RoundedCornerShape(12.dp))
-                            .background(GoldMetallic.copy(alpha = 0.12f))
-                            .padding(horizontal = 8.dp, vertical = 3.dp)
+                Column(modifier = Modifier.weight(1f)) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
                     ) {
+                        Box(
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(999.dp))
+                                .background(Color(0xFFF4F8FD))
+                                .padding(horizontal = 8.dp, vertical = 2.dp)
+                        ) {
+                            Text(
+                                text = module.category.uppercase(),
+                                style = MaterialTheme.typography.labelSmall.copy(
+                                    color = Color(0xFF0E3160),
+                                    fontWeight = FontWeight.Bold,
+                                    fontSize = 9.sp
+                                ),
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Icon(
+                                imageVector = Icons.Default.Schedule,
+                                contentDescription = null,
+                                tint = Color(0xFF64748B),
+                                modifier = Modifier.size(12.dp)
+                            )
+                            Spacer(modifier = Modifier.width(3.dp))
+                            Text(
+                                text = "${module.estimatedHours}h",
+                                style = MaterialTheme.typography.labelSmall.copy(
+                                    color = Color(0xFF64748B),
+                                    fontSize = 11.sp
+                                )
+                            )
+                        }
+                    }
+
+                    Spacer(modifier = Modifier.height(4.dp))
+
+                    Text(
+                        text = module.title,
+                        style = MaterialTheme.typography.titleMedium.copy(
+                            fontWeight = FontWeight.ExtraBold,
+                            color = Color(0xFF0B2545),
+                            fontSize = 14.5.sp,
+                            lineHeight = 19.sp
+                        ),
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis
+                    )
+
+                    val lectureRange = getModuleLectureRange(module.number)
+                    if (lectureRange.isNotEmpty()) {
                         Text(
-                            text = module.category.uppercase(),
+                            text = lectureRange,
                             style = MaterialTheme.typography.labelSmall.copy(
                                 color = GoldDark,
-                                fontWeight = FontWeight.Bold,
-                                fontSize = 9.sp
-                            )
-                        )
-                    }
-
-                    Spacer(modifier = Modifier.width(8.dp))
-
-                    // Hours
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Icon(
-                            imageVector = Icons.Default.Schedule,
-                            contentDescription = null,
-                            tint = Color(0xFF7A8B9E),
-                            modifier = Modifier.size(12.dp)
-                        )
-                        Spacer(modifier = Modifier.width(3.dp))
-                        Text(
-                            text = "${module.estimatedHours}h",
-                            style = MaterialTheme.typography.labelSmall.copy(
-                                color = Color(0xFF7A8B9E),
-                                fontSize = 11.sp
+                                fontWeight = FontWeight.SemiBold,
+                                fontSize = 10.5.sp
                             )
                         )
                     }
                 }
 
                 if (isAdmin) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
+                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
                         IconButton(
                             onClick = onEditClick,
-                            modifier = Modifier
-                                .size(32.dp)
-                                .testTag("btn_edit_module_${module.id}")
+                            modifier = Modifier.testTag("btn_edit_module_${module.id}")
                         ) {
                             Icon(
                                 imageVector = Icons.Default.Edit,
@@ -160,9 +191,7 @@ fun ModuleCard(
                         }
                         IconButton(
                             onClick = onDeleteClick,
-                            modifier = Modifier
-                                .size(32.dp)
-                                .testTag("btn_delete_module_${module.id}")
+                            modifier = Modifier.testTag("btn_delete_module_${module.id}")
                         ) {
                             Icon(
                                 imageVector = Icons.Default.Delete,
@@ -173,105 +202,58 @@ fun ModuleCard(
                         }
                     }
                 } else {
-                    Icon(
-                        imageVector = Icons.Default.ChevronRight,
-                        contentDescription = "Open Module",
-                        tint = Color(0xFF9EACB9),
-                        modifier = Modifier.size(20.dp)
-                    )
+                    ThinChevronRightCircle()
                 }
+            }
+
+            if (module.description.isNotBlank()) {
+                Spacer(modifier = Modifier.height(8.dp))
+                Text(
+                    text = module.description,
+                    style = MaterialTheme.typography.bodySmall.copy(
+                        color = Color(0xFF526780),
+                        lineHeight = 16.sp
+                    ),
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis
+                )
             }
 
             Spacer(modifier = Modifier.height(10.dp))
 
-            // Prominent Module Number & Lecture Range Header
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                modifier = Modifier.padding(bottom = 2.dp)
-            ) {
-                Text(
-                    text = "MODULE ${String.format("%02d", module.number)}",
-                    style = MaterialTheme.typography.labelSmall.copy(
-                        fontWeight = FontWeight.ExtraBold,
-                        color = GoldDark,
-                        letterSpacing = 0.8.sp,
-                        fontSize = 11.sp
-                    )
-                )
-                val lectureRange = getModuleLectureRange(module.number)
-                if (lectureRange.isNotEmpty()) {
-                    Text(
-                        text = " • $lectureRange",
-                        style = MaterialTheme.typography.labelSmall.copy(
-                            color = Color(0xFF6B7F96),
-                            fontWeight = FontWeight.Medium,
-                            fontSize = 11.sp
-                        )
-                    )
-                }
-            }
-
-            // Title
-            Text(
-                text = module.title,
-                style = MaterialTheme.typography.titleMedium.copy(
-                    fontWeight = FontWeight.Bold,
-                    color = NavyPrimary,
-                    fontSize = 15.sp,
-                    lineHeight = 20.sp
-                )
-            )
-
-            Spacer(modifier = Modifier.height(4.dp))
-
-            // Description
-            Text(
-                text = module.description,
-                style = MaterialTheme.typography.bodySmall.copy(
-                    color = Color(0xFF5A6E85),
-                    lineHeight = 16.sp
-                ),
-                maxLines = 2
-            )
-
-            Spacer(modifier = Modifier.height(14.dp))
-
-            // Progress bar
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
             ) {
                 Text(
-                    text = "$completedClasses / $totalClasses classes completed",
+                    text = "$completedClasses / $totalClasses Done",
                     style = MaterialTheme.typography.labelSmall.copy(
-                        color = if (isAllCompleted) Color(0xFF2E7D32) else Color(0xFF6B7F96),
-                        fontWeight = if (isAllCompleted) FontWeight.Bold else FontWeight.Normal,
+                        color = if (isAllCompleted) completedTeal else Color(0xFF526780),
+                        fontWeight = if (isAllCompleted) FontWeight.Bold else FontWeight.SemiBold,
                         fontSize = 11.sp
                     )
+                )
+
+                LinearProgressIndicator(
+                    progress = { progressRatio },
+                    modifier = Modifier
+                        .weight(1f)
+                        .height(6.dp)
+                        .clip(RoundedCornerShape(999.dp)),
+                    color = if (isAllCompleted) completedTeal else GoldMetallic,
+                    trackColor = Color(0xFFE2EAF4)
                 )
 
                 Text(
                     text = "${(progressRatio * 100).toInt()}%",
                     style = MaterialTheme.typography.labelSmall.copy(
-                        color = NavyPrimary,
+                        color = Color(0xFF0B2545),
                         fontWeight = FontWeight.Bold,
                         fontSize = 11.sp
                     )
                 )
             }
-
-            Spacer(modifier = Modifier.height(6.dp))
-
-            LinearProgressIndicator(
-                progress = { progressRatio },
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(6.dp)
-                    .clip(RoundedCornerShape(3.dp)),
-                color = if (isAllCompleted) Color(0xFF2E7D32) else GoldMetallic,
-                trackColor = Color(0xFFE4EBF2)
-            )
         }
     }
 }

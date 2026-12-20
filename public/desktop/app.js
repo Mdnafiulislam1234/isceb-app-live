@@ -2849,6 +2849,47 @@ function getUniqueClassMaterials(cls) {
   });
 }
 
+const ISCEB_THIN_ICONS = {
+  book: `<svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.55" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 6.2C9.8 4.6 6.6 4.2 3.5 5.4V18.8C6.6 17.6 9.8 18 12 19.6C14.2 18 17.4 17.6 20.5 18.8V5.4C17.4 4.2 14.2 4.6 12 6.2Z"/><line x1="12" y1="6.2" x2="12" y2="19.6"/></svg>`,
+  clipboardCheck: `<svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.55" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="5" y="4.5" width="14" height="16.5" rx="2.4"/><rect x="8.5" y="2.5" width="7" height="3.6" rx="1.2"/><path d="M8.8 13.2L11.1 15.5L15.4 10.8"/></svg>`,
+  megaphone: `<svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.55" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3.5 10.5H7.8L17.5 5.5V17.5L7.8 13.5H3.5V10.5Z"/><path d="M6.4 13.5L7.6 19.2"/><path d="M20 9.4L21.5 8.4"/><path d="M20 13.6L21.5 14.6"/></svg>`,
+  chat: `<svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.55" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 5.5H20V15.5H10.5L6 19.5V15.5H4V5.5Z"/><line x1="7.5" y1="9.2" x2="16.5" y2="9.2"/><line x1="7.5" y1="12.2" x2="13.5" y2="12.2"/></svg>`,
+  docEdit: `<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M13 3.5H6.8C5.8 3.5 5 4.3 5 5.3V18.7C5 19.7 5.8 20.5 6.8 20.5H15.2C16.2 20.5 17 19.7 17 18.7V13"/><line x1="8" y1="8.5" x2="13.5" y2="8.5"/><line x1="8" y1="12" x2="12.2" y2="12"/><path d="M14.2 15.8L20 10L18.2 8.2L12.4 14L12 16.2L14.2 15.8Z"/></svg>`,
+  checklist: `<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="4.8" y="3.5" width="14.4" height="17" rx="2.2"/><line x1="8.2" y1="8.5" x2="15.8" y2="8.5"/><line x1="8.2" y1="12.2" x2="15.8" y2="12.2"/><line x1="8.2" y1="15.9" x2="12.8" y2="15.9"/></svg>`,
+  trophy: `<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7.5 4.5H16.5V10.5C16.5 13 14.5 15 12 15C9.5 15 7.5 13 7.5 10.5V4.5Z"/><path d="M7.5 6H5C4.2 6 3.5 6.7 3.5 7.5V8.5C3.5 10.1 4.8 11.4 6.4 11.4H7.5"/><path d="M16.5 6H19C19.8 6 20.5 6.7 20.5 7.5V8.5C20.5 10.1 19.2 11.4 17.6 11.4H16.5"/><line x1="12" y1="15" x2="12" y2="19.2"/><line x1="8.5" y1="19.2" x2="15.5" y2="19.2"/></svg>`,
+  calendar: `<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.55" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3.5" y="5" width="17" height="15.5" rx="2.2"/><line x1="8" y1="3" x2="8" y2="7"/><line x1="16" y1="3" x2="16" y2="7"/><line x1="3.5" y1="9.8" x2="20.5" y2="9.8"/></svg>`,
+  clock: `<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.55" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="8.5"/><path d="M12 7.5V12L15 13.8"/></svg>`,
+  chevronRight: `<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9.5 6L15.5 12L9.5 18"/></svg>`,
+  user: `<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.55" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="8.2" r="3.6"/><path d="M5 19.5C5.6 15.8 8.4 13.8 12 13.8C15.6 13.8 18.4 15.8 19 19.5"/></svg>`,
+  send: `<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 3.5L10 14.5"/><path d="M21 3.5L14.2 20.5L10 14.5L3.5 10.3L21 3.5Z"/></svg>`,
+  search: `<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><line x1="16.4" y1="16.4" x2="20.5" y2="20.5"/></svg>`
+};
+
+function renderPageHeroBannerHtml({ title, subtitle, iconSvg, actionsHtml = "" }) {
+  return `
+    <div class="isceb-page-hero">
+      <svg class="isceb-hero-ribbon" viewBox="0 0 800 180" preserveAspectRatio="none" aria-hidden="true">
+        <defs>
+          <linearGradient id="iscebGoldRibbonGrad" x1="0%" y1="100%" x2="100%" y2="0%">
+            <stop offset="0%" stop-color="#D4AF37" stop-opacity="0.22"/>
+            <stop offset="100%" stop-color="#F5D36A" stop-opacity="0.90"/>
+          </linearGradient>
+        </defs>
+        <path d="M350,180 C520,162 650,92 800,20 L800,82 C665,128 555,172 415,180 Z" fill="rgba(62,132,219,0.22)"/>
+        <path d="M475,180 C615,160 705,112 800,56 L800,94 C720,132 645,168 535,180 Z" fill="url(#iscebGoldRibbonGrad)"/>
+      </svg>
+      <div class="isceb-hero-left">
+        <div class="isceb-hero-icon-wrap">${iconSvg}</div>
+        <div style="min-width: 0; flex: 1;">
+          <h2 class="isceb-hero-title">${escapeHtml(title)}</h2>
+          <p class="isceb-hero-sub">${escapeHtml(subtitle)}</p>
+        </div>
+      </div>
+      ${actionsHtml ? `<div class="isceb-hero-actions">${actionsHtml}</div>` : ""}
+    </div>
+  `;
+}
+
 function renderCourses() {
   const q = state.searchQuery.trim().toLowerCase();
   const filteredModules = state.modules.filter((m) => {
@@ -3175,46 +3216,72 @@ function renderCourses() {
         .filter((c) => !q || m.title.toLowerCase().includes(q) || c.title.toLowerCase().includes(q) || c.lectureCode.includes(q))
         .sort((a, b) => a.orderIndex - b.orderIndex);
       const doneInMod = classes.filter((c) => getClassProgress(c.id).completed).length;
+      const pct = classes.length > 0 ? Math.round((doneInMod / classes.length) * 100) : 0;
+      const allDone = classes.length > 0 && doneInMod === classes.length;
 
       return `
-        <div class="card" style="padding: 12px; margin-bottom: 12px;">
-          <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 6px;">
-            <span class="badge ${m.part === "PART_1_BASIC" ? "badge-navy" : "badge-gold"}">Module ${String(m.number).padStart(2, "0")}</span>
-            <span style="font-size: 11px; font-weight: 700; color: var(--muted);">${doneInMod}/${classes.length} Done</span>
+        <div class="isceb-clean-card" style="padding: 13px 14px; margin-bottom: 12px;">
+          <div style="display: flex; align-items: center; gap: 12px; margin-bottom: 10px;">
+            <div class="isceb-navy-badge">
+              <span class="badge-top">Module</span>
+              <span class="badge-num">${String(m.number).padStart(2, "0")}</span>
+            </div>
+            <div style="min-width: 0; flex: 1;">
+              <div style="display: flex; justify-content: space-between; align-items: flex-start; gap: 8px;">
+                <div style="font-weight: 800; font-size: 14px; color: #0B2545; line-height: 1.3;">${escapeHtml(m.title)}</div>
+                <span class="isceb-chevron-btn" aria-hidden="true">${ISCEB_THIN_ICONS.chevronRight}</span>
+              </div>
+              <div style="display: flex; align-items: center; gap: 10px; margin-top: 5px;">
+                <span style="font-size: 11.5px; font-weight: 700; color: ${allDone ? "#0F766E" : "#526780"}; white-space: nowrap;">${doneInMod} / ${classes.length} Done</span>
+                <div class="isceb-slim-progress" style="margin-top: 0; flex: 1;">
+                  <div class="isceb-slim-progress-fill ${allDone ? "done" : ""}" style="width: ${pct}%;"></div>
+                </div>
+                <span style="font-size: 11px; font-weight: 700; color: #0B2545; white-space: nowrap;">${pct}%</span>
+              </div>
+            </div>
           </div>
-          <div style="font-weight: 800; font-size: 13.5px; color: var(--navy); margin-bottom: 8px;">${escapeHtml(m.title)}</div>
-          ${classes
-            .map((c) => {
-              const cp = getClassProgress(c.id);
-              const matCount = getUniqueClassMaterials(c).length;
-              return `
-                <div class="list-item" data-action="select-class" data-class-id="${escapeHtml(c.id)}" style="padding: 10px 11px; margin-bottom: 6px;">
-                  <div style="display: flex; justify-content: space-between; gap: 8px; align-items: center;">
-                    <span style="font-size: 13px; font-weight: 700; color: var(--navy); min-width: 0; flex: 1;">${escapeHtml(c.lectureCode)}. ${escapeHtml(c.title)}</span>
-                    <div style="display: flex; align-items: center; gap: 6px; flex-shrink: 0;">
-                      ${matCount > 0 ? `<span class="badge badge-navy">${matCount} File${matCount > 1 ? "s" : ""}</span>` : ""}
-                      <span class="badge ${cp.completed ? "badge-ok" : "badge-warn"}">${cp.completed ? "Done" : `${c.durationMinutes}m`}</span>
-                      <span style="color: var(--muted); font-weight: 800; font-size: 16px; line-height: 1;">&rsaquo;</span>
+          <div style="display: grid; gap: 6px;">
+            ${classes
+              .map((c) => {
+                const cp = getClassProgress(c.id);
+                const matCount = getUniqueClassMaterials(c).length;
+                return `
+                  <div class="list-item" data-action="select-class" data-class-id="${escapeHtml(c.id)}" style="padding: 9px 11px; margin-bottom: 0; background: #F7FAFE; border: 1px solid #DFEAFA; border-radius: 12px;">
+                    <div style="display: flex; justify-content: space-between; gap: 8px; align-items: center;">
+                      <span style="font-size: 12.8px; font-weight: 700; color: #0B2545; min-width: 0; flex: 1;">${escapeHtml(c.lectureCode)}. ${escapeHtml(c.title)}</span>
+                      <div style="display: flex; align-items: center; gap: 6px; flex-shrink: 0;">
+                        ${matCount > 0 ? `<span class="badge" style="background: #EAF2FC; color: #0E3160; border: 1px solid #CFE0F5;">${matCount} File${matCount > 1 ? "s" : ""}</span>` : ""}
+                        <span class="isceb-status-soft ${cp.completed ? "done" : "pending"}" style="padding: 3px 9px; font-size: 10.5px;">${cp.completed ? "Done" : `${c.durationMinutes}m`}</span>
+                        <span class="isceb-chevron-btn" style="width: 28px; height: 28px;" aria-hidden="true">${ISCEB_THIN_ICONS.chevronRight}</span>
+                      </div>
                     </div>
                   </div>
-                </div>
-              `;
-            })
-            .join("")}
+                `;
+              })
+              .join("")}
+          </div>
         </div>
       `;
     })
     .join("");
 
   return `
+    ${renderPageHeroBannerHtml({
+      title: "Courses & Lectures",
+      subtitle: "Access Your Course Materials",
+      iconSvg: ISCEB_THIN_ICONS.book
+    })}
     ${renderPendingApprovalBanner("the course modules")}
-    <div class="search-row">
-      <input type="search" id="courseSearchInput" class="input" style="max-width: 360px;" placeholder="Search modules, lectures (01–48), keywords..." value="${escapeHtml(state.searchQuery)}" />
-      <button type="button" class="btn ${state.partFilter === "ALL" ? "btn-primary" : "btn-outline"} btn-sm" data-part="ALL">All 12 Modules (48)</button>
-      <button type="button" class="btn ${state.partFilter === "PART_1_BASIC" ? "btn-primary" : "btn-outline"} btn-sm" data-part="PART_1_BASIC">Part 1: Basic (1–28)</button>
-      <button type="button" class="btn ${state.partFilter === "PART_2_ADVANCE" ? "btn-primary" : "btn-outline"} btn-sm" data-part="PART_2_ADVANCE">Part 2: Advance (29–48)</button>
+    <div class="isceb-pill-row" role="tablist" aria-label="Course part filter">
+      <button type="button" class="isceb-pill-tab ${state.partFilter === "ALL" ? "active" : ""}" data-part="ALL">All 12 Modules (48)</button>
+      <button type="button" class="isceb-pill-tab ${state.partFilter === "PART_1_BASIC" ? "active" : ""}" data-part="PART_1_BASIC">Part 1: Basic (1–28)</button>
+      <button type="button" class="isceb-pill-tab ${state.partFilter === "PART_2_ADVANCE" ? "active" : ""}" data-part="PART_2_ADVANCE">Part 2: Advance (29–48)</button>
     </div>
-    <div>${listHtml || '<div class="card">No matching modules or lectures found.</div>'}</div>
+    <div style="position: relative; margin-bottom: 12px; max-width: 420px;">
+      <span style="position: absolute; left: 12px; top: 50%; transform: translateY(-50%); color: #64748B; display: inline-flex; pointer-events: none;">${ISCEB_THIN_ICONS.search}</span>
+      <input type="search" id="courseSearchInput" class="input" style="padding-left: 36px; border-radius: 999px; border-color: #C9D8EC; background: #FFFFFF;" placeholder="Search modules, lectures (01–48), keywords..." value="${escapeHtml(state.searchQuery)}" />
+    </div>
+    <div>${listHtml || '<div class="isceb-clean-card">No matching modules or lectures found.</div>'}</div>
   `;
 }
 
@@ -3627,19 +3694,19 @@ function renderExams() {
 
   const adminBar = adminLogged
     ? `
-      <div class="card" style="margin-bottom: 16px; background: linear-gradient(135deg, #0D2240 0%, #15345C 100%); color: #fff; border: 1.5px solid var(--gold);">
+      <div class="isceb-clean-card" style="margin-bottom: 14px; background: linear-gradient(135deg, #071D3C 0%, #123666 100%); color: #fff; border: 1.5px solid #DFB846;">
         <div style="display: flex; justify-content: space-between; align-items: center; gap: 12px; flex-wrap: wrap;">
           <div>
             <span class="badge badge-gold">Admin Assessment &amp; Question Studio</span>
-            <h3 style="margin: 6px 0 4px; color: #fff; font-size: 16px;">Create Timed MCQ Exams &amp; Deadlined Assignments</h3>
-            <p style="margin: 0; font-size: 12.5px; color: #D7E3F3;">
+            <h3 style="margin: 6px 0 4px; color: #fff; font-size: 15.5px;">Create Timed MCQ Exams &amp; Deadlined Assignments</h3>
+            <p style="margin: 0; font-size: 12px; color: #DCE8F8;">
               Questions &amp; tasks auto-lock when Time Up arrives. Connect Google Cloud Sync to push live to all students.
             </p>
           </div>
           <div style="display: flex; gap: 8px; flex-wrap: wrap;">
-            <button type="button" class="btn btn-gold btn-sm" data-action="admin-create-exam">+ New Exam &amp; Questions</button>
-            <button type="button" class="btn btn-outline btn-sm" style="background: rgba(255,255,255,0.12); color: #fff; border-color: rgba(255,255,255,0.35);" data-action="admin-create-assignment">+ New Assignment</button>
-            <button type="button" class="btn btn-outline btn-sm" style="background: rgba(212,175,55,0.18); color: var(--gold-soft); border-color: var(--gold);" data-action="admin-publish-assessments-now">
+            <button type="button" class="btn btn-gold btn-sm" style="border-radius: 999px;" data-action="admin-create-exam">+ New Exam &amp; Questions</button>
+            <button type="button" class="btn btn-outline btn-sm" style="border-radius: 999px; background: rgba(255,255,255,0.12); color: #fff; border-color: rgba(255,255,255,0.35);" data-action="admin-create-assignment">+ New Assignment</button>
+            <button type="button" class="btn btn-outline btn-sm" style="border-radius: 999px; background: rgba(212,175,55,0.18); color: var(--gold-soft); border-color: var(--gold);" data-action="admin-publish-assessments-now">
               ${cloudUser ? "Publish Live to Cloud" : "Connect Cloud &amp; Publish"}
             </button>
           </div>
@@ -3653,39 +3720,55 @@ function renderExams() {
       const userAttempts = attempts.filter((a) => a.examId === exam.id);
       const best = userAttempts.reduce((max, a) => (a.percentage > (max?.percentage || -1) ? a : max), null);
       const expired = isExamExpired(exam);
-      const windowBadge = exam.openUntilMs
-        ? `<span class="badge ${expired ? "badge-err" : "badge-warn"}">${expired ? "Time Up • Closed" : `Closes ${formatDeadlineLabel(exam.openUntilMs)} (${formatRemainingDeadlineBadge(exam.openUntilMs)})`}</span>`
-        : `<span class="badge badge-ok">Always Open • ${exam.durationMinutes}m Timer</span>`;
+      const isFinal = exam.id === "exam-final";
+      const statusClass = activityLocked ? "pending" : best ? (best.passed ? "done" : "pending") : expired ? "closed" : "upcoming";
+      const statusLabel = activityLocked
+        ? "Locked"
+        : best
+        ? `Best: ${best.scoredMarks}/${exam.totalMarks} (${best.percentage}%)`
+        : expired
+        ? "Closed"
+        : "Upcoming";
 
       return `
-        <div class="card" style="margin-bottom: 12px;">
-          <div style="display: flex; justify-content: space-between; align-items: flex-start; gap: 10px; flex-wrap: wrap;">
-            <div style="min-width: 0; flex: 1;">
-              <div style="display: flex; gap: 6px; flex-wrap: wrap;">
-                <span class="badge ${exam.id === "exam-final" ? "badge-gold" : "badge-navy"}">${exam.totalMarks} Marks • ${exam.durationMinutes} Mins</span>
-                ${windowBadge}
-              </div>
-              <h3 style="margin: 8px 0 4px; font-size: 15.5px; color: var(--navy);">${escapeHtml(exam.title)}</h3>
-              <p style="margin: 0; font-size: 12.5px; color: var(--muted);">${(exam.questions || []).length} Questions • Passing: ${exam.passingPercentage}% • Auto-submits at 00:00</p>
+        <div class="isceb-clean-card">
+          <div style="display: flex; align-items: flex-start; gap: 12px;">
+            <div class="isceb-navy-disc ${isFinal ? "disc-gold" : ""}">
+              ${isFinal ? ISCEB_THIN_ICONS.trophy : ISCEB_THIN_ICONS.checklist}
             </div>
-            ${
-              best
-                ? `<span class="badge ${best.passed ? "badge-ok" : "badge-warn"}">Best: ${best.scoredMarks}/${exam.totalMarks} (${best.percentage}%)</span>`
-                : `<span class="badge badge-warn">${activityLocked ? "Locked (Approval Req.)" : "Not Attempted"}</span>`
-            }
-          </div>
-          <div style="margin-top: 12px; display: flex; gap: 8px; flex-wrap: wrap;">
-            <button type="button" class="btn btn-primary btn-sm" data-action="start-exam" data-exam-id="${escapeHtml(exam.id)}" ${(activityLocked || (expired && !adminLogged)) ? "disabled" : ""}>
-              ${activityLocked ? "Pending Admin Approval" : expired ? "Exam Closed (Time Up)" : best ? "Retake Timed Exam" : "Start Timed Exam"}
-            </button>
-            ${
-              adminLogged
-                ? `
-                  <button type="button" class="btn btn-outline btn-sm" data-action="admin-edit-exam" data-exam-id="${escapeHtml(exam.id)}">Edit Questions / Timer</button>
-                  <button type="button" class="btn btn-outline btn-sm" style="color: var(--err); border-color: rgba(185,28,28,0.35);" data-action="admin-delete-exam" data-exam-id="${escapeHtml(exam.id)}">Delete</button>
-                `
-                : ""
-            }
+            <div style="min-width: 0; flex: 1;">
+              <div style="display: flex; justify-content: space-between; align-items: flex-start; gap: 8px; flex-wrap: wrap;">
+                <h3 style="margin: 0; font-size: 15px; font-weight: 800; color: #0B2545; flex: 1 1 160px;">${escapeHtml(exam.title)}</h3>
+                <span class="isceb-status-soft ${statusClass}">${escapeHtml(statusLabel)}</span>
+              </div>
+              <div style="display: flex; gap: 12px; flex-wrap: wrap; margin-top: 6px;">
+                <span class="isceb-meta-inline">${exam.totalMarks} Marks &bull; ${(exam.questions || []).length} Qs</span>
+                <span class="isceb-meta-inline">${ISCEB_THIN_ICONS.clock} ${exam.durationMinutes} Mins</span>
+                <span class="isceb-meta-inline">Pass: ${exam.passingPercentage}%</span>
+              </div>
+              <div style="display: flex; justify-content: space-between; align-items: center; gap: 8px; flex-wrap: wrap; margin-top: 10px;">
+                <span class="isceb-meta-inline" style="color: ${expired ? "#991B1B" : "#475569"}; font-weight: 600;">
+                  ${ISCEB_THIN_ICONS.calendar}
+                  ${exam.openUntilMs
+                    ? (expired ? "Time Up &bull; Closed" : `Closes ${formatDeadlineLabel(exam.openUntilMs)} (${formatRemainingDeadlineBadge(exam.openUntilMs)})`)
+                    : "Always Open"}
+                </span>
+                <div style="display: flex; gap: 6px; flex-wrap: wrap; align-items: center;">
+                  <button type="button" class="isceb-pill-cta ${isFinal || !best ? "gold-text" : ""}" data-action="start-exam" data-exam-id="${escapeHtml(exam.id)}" ${(activityLocked || (expired && !adminLogged)) ? "disabled" : ""}>
+                    ${activityLocked ? "Pending Approval" : expired ? "Closed" : best ? "Retake Exam" : "Start Exam"}
+                    ${ISCEB_THIN_ICONS.chevronRight}
+                  </button>
+                  ${
+                    adminLogged
+                      ? `
+                        <button type="button" class="btn btn-outline btn-sm" style="border-radius: 999px;" data-action="admin-edit-exam" data-exam-id="${escapeHtml(exam.id)}">Edit</button>
+                        <button type="button" class="btn btn-outline btn-sm" style="border-radius: 999px; color: var(--err); border-color: rgba(185,28,28,0.35);" data-action="admin-delete-exam" data-exam-id="${escapeHtml(exam.id)}">Delete</button>
+                      `
+                      : ""
+                  }
+                </div>
+              </div>
+            </div>
           </div>
         </div>
       `;
@@ -3696,42 +3779,56 @@ function renderExams() {
     .map((asg) => {
       const sub = subs[asg.id];
       const expired = isAssignmentExpired(asg);
-      const deadlineChip = asg.dueDateMs
-        ? `<span class="badge ${expired ? "badge-err" : "badge-warn"}">${expired ? "Time Up • Closed" : `Due ${formatDeadlineLabel(asg.dueDateMs)} (${formatRemainingDeadlineBadge(asg.dueDateMs)})`}</span>`
-        : "";
+      const statusClass = activityLocked ? "pending" : sub?.grade !== undefined && sub?.grade !== null ? "done" : sub ? "upcoming" : expired ? "closed" : "pending";
+      const statusLabel = activityLocked
+        ? "Locked"
+        : sub?.grade !== undefined && sub?.grade !== null
+        ? `Graded: ${sub.grade}/${asg.maxMarks}`
+        : sub
+        ? "Submitted"
+        : expired
+        ? "Closed"
+        : "Not Submitted";
+
       return `
-        <div class="card" style="margin-bottom: 12px;">
-          <div style="display: flex; justify-content: space-between; align-items: flex-start; gap: 10px; flex-wrap: wrap;">
+        <div class="isceb-clean-card">
+          <div style="display: flex; align-items: flex-start; gap: 12px;">
+            <div class="isceb-navy-disc ${asg.isFinalProject ? "disc-gold" : ""}">
+              ${ISCEB_THIN_ICONS.docEdit}
+            </div>
             <div style="min-width: 0; flex: 1;">
-              <div style="display: flex; gap: 6px; flex-wrap: wrap;">
-                <span class="badge ${asg.isFinalProject ? "badge-gold" : "badge-navy"}">${asg.maxMarks} Marks${asg.isFinalProject ? " • Capstone" : ""}</span>
-                ${deadlineChip}
+              <div style="display: flex; justify-content: space-between; align-items: flex-start; gap: 8px; flex-wrap: wrap;">
+                <h3 style="margin: 0; font-size: 15px; font-weight: 800; color: #0B2545; flex: 1 1 160px;">${escapeHtml(asg.title)}</h3>
+                <span class="isceb-status-soft ${statusClass}">${escapeHtml(statusLabel)}</span>
               </div>
-              <h3 style="margin: 8px 0 4px; font-size: 15px; color: var(--navy);">${escapeHtml(asg.title)}</h3>
-              <p style="margin: 0; font-size: 12.5px; color: #334155;">${escapeHtml(asg.topicDescription)}</p>
+              <p style="margin: 5px 0 0; font-size: 12.5px; color: #4A5F78; line-height: 1.45;">${escapeHtml(asg.topicDescription)}</p>
               ${
                 asg.referenceUrl
-                  ? `<div style="margin-top: 6px; font-size: 12px;"><a href="${escapeHtml(asg.referenceUrl)}" target="_blank" rel="noopener noreferrer" style="color: var(--navy); font-weight: 700;">Open Reference Brief Link &rsaquo;</a></div>`
+                  ? `<div style="margin-top: 5px; font-size: 12px;"><a href="${escapeHtml(asg.referenceUrl)}" target="_blank" rel="noopener noreferrer" style="color: #0E3160; font-weight: 700;">Open Reference Brief Link &rsaquo;</a></div>`
                   : ""
               }
+              <div style="display: flex; justify-content: space-between; align-items: center; gap: 8px; flex-wrap: wrap; margin-top: 10px;">
+                <div style="display: flex; gap: 10px; flex-wrap: wrap; align-items: center;">
+                  <span class="isceb-meta-inline">${asg.maxMarks} Marks${asg.isFinalProject ? " &bull; Capstone" : ""}</span>
+                  ${asg.dueDateMs ? `<span class="isceb-meta-inline" style="color: ${expired ? "#991B1B" : "#475569"}; font-weight: 600;">${ISCEB_THIN_ICONS.calendar} ${expired ? "Closed" : `Due ${formatDeadlineLabel(asg.dueDateMs)}`}</span>` : ""}
+                </div>
+                <div style="display: flex; gap: 6px; flex-wrap: wrap; align-items: center;">
+                  <button type="button" class="isceb-pill-cta ${!sub && !expired ? "gold-text" : ""}" data-action="open-assignment" data-asg-id="${escapeHtml(asg.id)}" ${activityLocked ? "disabled" : ""}>
+                    ${activityLocked ? "Pending Approval" : expired ? (sub ? "View Submission" : "View Prompt") : sub ? "View Details" : "Submit Now"}
+                    ${ISCEB_THIN_ICONS.chevronRight}
+                  </button>
+                  ${
+                    adminLogged
+                      ? `
+                        ${sub ? `<button type="button" class="btn btn-gold btn-sm" style="border-radius: 999px;" data-action="grade-assignment" data-asg-id="${escapeHtml(asg.id)}">Grade</button>` : ""}
+                        <button type="button" class="btn btn-outline btn-sm" style="border-radius: 999px;" data-action="admin-edit-assignment" data-asg-id="${escapeHtml(asg.id)}">Edit</button>
+                        <button type="button" class="btn btn-outline btn-sm" style="border-radius: 999px; color: var(--err); border-color: rgba(185,28,28,0.35);" data-action="admin-delete-assignment" data-asg-id="${escapeHtml(asg.id)}">Delete</button>
+                      `
+                      : ""
+                  }
+                </div>
+              </div>
             </div>
-            <span class="badge ${sub?.grade !== undefined && sub?.grade !== null ? "badge-ok" : sub ? "badge-navy" : expired ? "badge-err" : "badge-warn"}">
-              ${activityLocked ? "Locked" : sub?.grade !== undefined && sub?.grade !== null ? `Graded: ${sub.grade}/${asg.maxMarks}` : sub ? "Submitted" : expired ? "Closed" : "Pending"}
-            </span>
-          </div>
-          <div style="margin-top: 10px; display: flex; gap: 8px; flex-wrap: wrap;">
-            <button type="button" class="btn btn-outline btn-sm" data-action="open-assignment" data-asg-id="${escapeHtml(asg.id)}" ${activityLocked ? "disabled" : ""}>
-              ${activityLocked ? "Pending Admin Approval" : expired ? (sub ? "View Submission (Closed)" : "View Prompt (Closed)") : sub ? "View / Update Submission" : "Submit Work"}
-            </button>
-            ${
-              adminLogged
-                ? `
-                  ${sub ? `<button type="button" class="btn btn-gold btn-sm" data-action="grade-assignment" data-asg-id="${escapeHtml(asg.id)}">Admin Grade</button>` : ""}
-                  <button type="button" class="btn btn-outline btn-sm" data-action="admin-edit-assignment" data-asg-id="${escapeHtml(asg.id)}">Edit / Deadline</button>
-                  <button type="button" class="btn btn-outline btn-sm" style="color: var(--err); border-color: rgba(185,28,28,0.35);" data-action="admin-delete-assignment" data-asg-id="${escapeHtml(asg.id)}">Delete</button>
-                `
-                : ""
-            }
           </div>
         </div>
       `;
@@ -3739,16 +3836,21 @@ function renderExams() {
     .join("");
 
   return `
+    ${renderPageHeroBannerHtml({
+      title: "Assignments & Exams",
+      subtitle: "Submit, Attempt and Track Your Performance",
+      iconSvg: ISCEB_THIN_ICONS.clipboardCheck
+    })}
     ${adminBar}
     ${renderPendingApprovalBanner("exams & assignments")}
     <div class="two-col-grid">
       <div>
-        <h2 style="margin: 0 0 12px; color: var(--navy); font-size: 17px;">Interactive Timed Examinations (${state.exams.length})</h2>
-        ${examsHtml || '<div class="card">No exams configured yet.</div>'}
+        <h2 style="margin: 0 0 10px; color: #0B2545; font-size: 16px; font-weight: 800;">Interactive Timed Examinations (${state.exams.length})</h2>
+        ${examsHtml || '<div class="isceb-clean-card">No exams configured yet.</div>'}
       </div>
       <div>
-        <h2 style="margin: 0 0 12px; color: var(--navy); font-size: 17px;">Practical Assignments & Capstone (${state.assignments.length})</h2>
-        ${assignHtml || '<div class="card">No assignments configured yet.</div>'}
+        <h2 style="margin: 0 0 10px; color: #0B2545; font-size: 16px; font-weight: 800;">Practical Assignments &amp; Capstone (${state.assignments.length})</h2>
+        ${assignHtml || '<div class="isceb-clean-card">No assignments configured yet.</div>'}
       </div>
     </div>
   `;
@@ -4579,14 +4681,14 @@ function renderNoticeBoard() {
   const isAdmin = isAdminUser();
 
   const filterButtons = [
-    { key: "ALL", label: `All (${allNotices.length})` },
+    { key: "ALL", label: `All Notices (${allNotices.length})` },
     { key: "GENERAL", label: `General (${allNotices.filter((n) => n.category === "GENERAL").length})` },
     { key: "SCHEDULE", label: `Schedule (${allNotices.filter((n) => n.category === "SCHEDULE").length})` },
     { key: "EXAM", label: `Exam (${allNotices.filter((n) => n.category === "EXAM").length})` },
     { key: "URGENT", label: `Urgent (${allNotices.filter((n) => n.category === "URGENT").length})` }
   ]
     .map(
-      (f) => `<button type="button" class="btn btn-sm ${noticeCategoryFilter === f.key ? "btn-primary" : "btn-outline"}" data-action="filter-notice-category" data-category="${f.key}">${escapeHtml(f.label)}</button>`
+      (f) => `<button type="button" class="isceb-pill-tab ${noticeCategoryFilter === f.key ? "active" : ""}" data-action="filter-notice-category" data-category="${f.key}">${escapeHtml(f.label)}</button>`
     )
     .join("");
 
@@ -4596,71 +4698,77 @@ function renderNoticeBoard() {
           const catMeta = NOTICE_CATEGORY_LABELS[notice.category] || NOTICE_CATEGORY_LABELS.GENERAL;
           const att = notice.attachment;
           const isCloudSynced = att ? isCloudSyncedMedia(att) : false;
+          const noticeDate = new Date(Number(notice.updatedAtMs || Date.now()));
+          const monthShort = isNaN(noticeDate.getTime())
+            ? "NEW"
+            : noticeDate.toLocaleString("en-US", { month: "short" }).toUpperCase();
+          const dayNum = isNaN(noticeDate.getTime())
+            ? "--"
+            : String(noticeDate.getDate()).padStart(2, "0");
+
           const attHtml = att
-            ? `<div style="margin-top: 10px; padding: 10px 12px; border-radius: 10px; border: 1px solid rgba(7,26,51,0.16); background: #fff; display: flex; justify-content: space-between; align-items: center; gap: 10px; flex-wrap: wrap;">
+            ? `<div style="margin-top: 10px; padding: 10px 12px; border-radius: 12px; border: 1px solid #D5E2F2; background: #F7FAFE; display: flex; justify-content: space-between; align-items: center; gap: 10px; flex-wrap: wrap;">
                 <div style="min-width: 0; flex: 1 1 200px;">
-                  <div style="font-weight: 700; color: var(--navy); font-size: 13.5px; word-break: break-word;">${escapeHtml(att.title || att.fileName || "Notice Attachment")}</div>
-                  <div style="font-size: 11.5px; color: var(--muted); margin-top: 2px;">
+                  <div style="font-weight: 700; color: #0B2545; font-size: 13px; word-break: break-word;">${escapeHtml(att.title || att.fileName || "Notice Attachment")}</div>
+                  <div style="font-size: 11.5px; color: #526780; margin-top: 2px;">
                     ${escapeHtml(att.type || "DOCUMENT")} &bull; ${escapeHtml(att.fileSizeFormatted || "Attachment")} ${isCloudSynced ? "&bull; Cloud Synced" : "&bull; Local Cached"}
                   </div>
                 </div>
-                <button type="button" class="btn btn-primary btn-sm" data-action="open-notice-attachment" data-notice-id="${escapeHtml(notice.id)}">Open / Download</button>
+                <button type="button" class="isceb-pill-cta gold-text" data-action="open-notice-attachment" data-notice-id="${escapeHtml(notice.id)}">Open / Download ${ISCEB_THIN_ICONS.chevronRight}</button>
               </div>`
             : "";
 
           const adminControls = isAdmin
             ? `<div style="display: flex; gap: 6px; flex-wrap: wrap;">
-                <button type="button" class="btn btn-outline btn-sm" data-action="toggle-pin-notice" data-notice-id="${escapeHtml(notice.id)}">${notice.isPinned ? "Unpin" : "Pin Top"}</button>
-                <button type="button" class="btn btn-outline btn-sm" data-action="edit-notice" data-notice-id="${escapeHtml(notice.id)}">Edit</button>
-                <button type="button" class="btn btn-danger btn-sm" data-action="delete-notice" data-notice-id="${escapeHtml(notice.id)}">Delete</button>
+                <button type="button" class="btn btn-outline btn-sm" style="border-radius: 999px;" data-action="toggle-pin-notice" data-notice-id="${escapeHtml(notice.id)}">${notice.isPinned ? "Unpin" : "Pin Top"}</button>
+                <button type="button" class="btn btn-outline btn-sm" style="border-radius: 999px;" data-action="edit-notice" data-notice-id="${escapeHtml(notice.id)}">Edit</button>
+                <button type="button" class="btn btn-danger btn-sm" style="border-radius: 999px;" data-action="delete-notice" data-notice-id="${escapeHtml(notice.id)}">Delete</button>
               </div>`
             : "";
 
           return `
-            <div class="card" style="margin-bottom: 14px; border: ${notice.isPinned ? "1.5px solid var(--gold)" : "1px solid var(--border)"}; background: ${notice.isPinned ? "#FFFDF5" : "#fff"};">
-              <div style="display: flex; justify-content: space-between; align-items: center; gap: 8px; flex-wrap: wrap; margin-bottom: 8px;">
-                <div style="display: flex; gap: 6px; align-items: center; flex-wrap: wrap;">
-                  <span class="badge ${catMeta.badgeClass}">${escapeHtml(catMeta.label)}</span>
-                  ${notice.isPinned ? `<span class="badge badge-navy" style="border: 1px solid var(--gold); color: var(--gold-soft);">PINNED</span>` : ""}
+            <div class="isceb-clean-card ${notice.isPinned ? "is-pinned" : ""}">
+              <div style="display: flex; align-items: flex-start; gap: 12px;">
+                <div class="isceb-navy-badge" style="min-width: 56px; width: 56px;">
+                  <span class="badge-top">${escapeHtml(monthShort)}</span>
+                  <span class="badge-num">${escapeHtml(dayNum)}</span>
                 </div>
-                <span style="font-size: 11.5px; color: var(--muted);">${escapeHtml(formatNoticeTimestamp(notice.updatedAtMs))}</span>
-              </div>
-              <h3 style="margin: 0 0 6px; color: var(--navy); font-size: 16.5px; line-height: 1.35;">${escapeHtml(notice.title)}</h3>
-              ${notice.message ? `<p style="margin: 0; font-size: 13.8px; line-height: 1.65; color: #334155; white-space: pre-line;">${escapeHtml(notice.message)}</p>` : ""}
-              ${attHtml}
-              <div style="margin-top: 12px; padding-top: 10px; border-top: 1px solid var(--border); display: flex; justify-content: space-between; align-items: center; gap: 10px; flex-wrap: wrap;">
-                <span style="font-size: 11.5px; color: var(--muted);">Posted by <strong>${escapeHtml(notice.createdByName || "ISCEB Administration")}</strong></span>
-                ${adminControls}
+                <div style="min-width: 0; flex: 1;">
+                  <div style="display: flex; justify-content: space-between; align-items: flex-start; gap: 8px; flex-wrap: wrap; margin-bottom: 4px;">
+                    <div style="display: flex; gap: 6px; align-items: center; flex-wrap: wrap;">
+                      <span class="badge ${catMeta.badgeClass}">${escapeHtml(catMeta.label)}</span>
+                      ${notice.isPinned ? `<span class="badge badge-navy" style="border: 1px solid var(--gold); color: var(--gold-soft);">PINNED</span>` : ""}
+                    </div>
+                    <span class="isceb-chevron-btn" style="width: 30px; height: 30px;" aria-hidden="true">${ISCEB_THIN_ICONS.chevronRight}</span>
+                  </div>
+                  <h3 style="margin: 0 0 4px; color: #0B2545; font-size: 15.5px; font-weight: 800; line-height: 1.35;">${escapeHtml(notice.title)}</h3>
+                  ${notice.message ? `<p style="margin: 0; font-size: 13.2px; line-height: 1.6; color: #4A5F78; white-space: pre-line;">${escapeHtml(notice.message)}</p>` : ""}
+                  ${attHtml}
+                  <div style="margin-top: 10px; padding-top: 8px; border-top: 1px solid #E5EEF9; display: flex; justify-content: space-between; align-items: center; gap: 10px; flex-wrap: wrap;">
+                    <span style="font-size: 11.5px; color: #64748B;">Posted by <strong>${escapeHtml(notice.createdByName || "ISCEB Administration")}</strong> &bull; ${escapeHtml(formatNoticeTimestamp(notice.updatedAtMs))}</span>
+                    ${adminControls}
+                  </div>
+                </div>
               </div>
             </div>
           `;
         })
         .join("")
-    : `<div class="card" style="text-align: center; padding: 28px;">
-        <h3 style="margin: 0 0 6px; color: var(--navy);">No Notices Found</h3>
-        <p style="margin: 0; color: var(--muted); font-size: 13.5px;">Official announcements, exam updates, and downloadable circular files will appear here automatically.</p>
+    : `<div class="isceb-clean-card" style="text-align: center; padding: 28px;">
+        <h3 style="margin: 0 0 6px; color: #0B2545;">No Notices Found</h3>
+        <p style="margin: 0; color: #526780; font-size: 13.5px;">Official announcements, exam updates, and downloadable circular files will appear here automatically.</p>
       </div>`;
 
   return `
-    <div class="card card-navy" style="margin-bottom: 16px;">
-      <div style="display: flex; justify-content: space-between; align-items: center; gap: 12px; flex-wrap: wrap;">
-        <div style="min-width: 0; flex: 1 1 240px;">
-          <span class="badge badge-gold">ISCEB NOTICE BOARD</span>
-          <h2 style="margin: 6px 0 4px; color: #fff; font-size: 20px;">Institutional Notice Board (${allNotices.length})</h2>
-          <p style="margin: 0; font-size: 12.5px; color: #CBD5E1;">Write announcements or upload PDF, Image &amp; Circular files that auto-sync across Web and Android.</p>
-        </div>
-        <button type="button" class="btn btn-gold" id="openNoticeComposerBtn" data-action="open-notice-composer">
-          + Write / Upload Notice
-        </button>
-      </div>
+    ${renderPageHeroBannerHtml({
+      title: "Notice Board",
+      subtitle: "Latest Updates & Important Notices",
+      iconSvg: ISCEB_THIN_ICONS.megaphone,
+      actionsHtml: `<button type="button" class="btn btn-gold btn-sm" id="openNoticeComposerBtn" data-action="open-notice-composer" style="border-radius: 999px; font-weight: 800;">+ Write / Upload Notice</button>`
+    })}
+    <div class="isceb-pill-row" role="tablist" aria-label="Notice category filter">
+      ${filterButtons}
     </div>
-
-    <div class="card" style="margin-bottom: 16px; padding: 12px 14px;">
-      <div style="display: flex; gap: 8px; flex-wrap: wrap; align-items: center;">
-        ${filterButtons}
-      </div>
-    </div>
-
     ${cardsHtml}
   `;
 }
@@ -4775,7 +4883,7 @@ function renderDiscussionBox() {
     { key: "ANSWERED", label: "Answered" }
   ]
     .map(
-      (f) => `<button type="button" class="btn btn-sm ${discussionStatusFilter === f.key ? "btn-primary" : "btn-outline"}" data-action="filter-discussion-status" data-status="${f.key}">${escapeHtml(f.label)}</button>`
+      (f) => `<button type="button" class="isceb-pill-tab ${discussionStatusFilter === f.key ? "active" : ""}" data-action="filter-discussion-status" data-status="${f.key}">${escapeHtml(f.label)}</button>`
     )
     .join("");
 
@@ -4797,72 +4905,74 @@ function renderDiscussionBox() {
                     !reply.id.startsWith("reply-isceb-welcome") &&
                     (isAdminUser() || user.role === "TEACHER" || reply.authorUid === effectiveUid || reply.authorUid === user.id);
                   return `
-                    <div style="background: var(--bg); border: 1px solid var(--border); border-radius: 10px; padding: 10px 12px; display: grid; gap: 4px;">
+                    <div style="background: #FFFFFF; border: 1px solid #D8E4F3; border-radius: 12px; padding: 10px 12px; display: grid; gap: 4px;">
                       <div style="display: flex; justify-content: space-between; align-items: center; gap: 8px; flex-wrap: wrap;">
                         <div style="display: flex; align-items: center; gap: 6px; flex-wrap: wrap;">
-                          <strong style="font-size: 12.5px; color: var(--navy);">${escapeHtml(reply.authorName)}</strong>
+                          <strong style="font-size: 12.5px; color: #0B2545;">${escapeHtml(reply.authorName)}</strong>
                           ${getDiscussionRoleBadgeHtml(reply.authorRole)}
                         </div>
                         <div style="display: flex; align-items: center; gap: 6px;">
-                          <span style="font-size: 11px; color: var(--muted);">${escapeHtml(new Date(reply.timestampMs).toLocaleString())}</span>
+                          <span style="font-size: 11px; color: #64748B;">${escapeHtml(new Date(reply.timestampMs).toLocaleString())}</span>
                           ${
                             canDeleteReply
-                              ? `<button type="button" class="btn btn-outline btn-sm" style="color: var(--err); padding: 2px 8px;" data-action="delete-discussion-reply" data-thread-id="${escapeHtml(thread.id)}" data-reply-id="${escapeHtml(reply.id)}">Delete</button>`
+                              ? `<button type="button" class="btn btn-outline btn-sm" style="border-radius: 999px; color: var(--err); padding: 2px 10px;" data-action="delete-discussion-reply" data-thread-id="${escapeHtml(thread.id)}" data-reply-id="${escapeHtml(reply.id)}">Delete</button>`
                               : ""
                           }
                         </div>
                       </div>
-                      <div style="font-size: 13.5px; color: var(--text); white-space: pre-wrap; line-height: 1.55;">${escapeHtml(reply.body)}</div>
+                      <div style="font-size: 13.5px; color: #1E293B; white-space: pre-wrap; line-height: 1.55;">${escapeHtml(reply.body)}</div>
                     </div>
                   `;
                 })
                 .join("")
-            : `<div style="font-size: 12.5px; color: var(--muted); font-style: italic;">No answers yet — any approved student or instructor can answer below!</div>`;
+            : `<div style="font-size: 12.5px; color: #64748B; font-style: italic;">No answers yet — any approved student or instructor can answer below!</div>`;
 
           const replyBoxHtml = isGuest
-            ? `<div style="display: flex; justify-content: space-between; align-items: center; gap: 10px; padding: 10px 12px; background: #FEF3C7; border-radius: 10px; flex-wrap: wrap;">
-                <span style="font-size: 12.5px; color: var(--navy); font-weight: 600;">Register or sign in as a student to post an answer.</span>
-                <button type="button" class="btn btn-primary btn-sm" data-action="go-profile-for-discussion">Register / Sign In</button>
+            ? `<div style="display: flex; justify-content: space-between; align-items: center; gap: 10px; padding: 10px 12px; background: #FEF3C7; border: 1px solid #FDE68A; border-radius: 12px; flex-wrap: wrap;">
+                <span style="font-size: 12.5px; color: #0B2545; font-weight: 600;">Register or sign in as a student to post an answer.</span>
+                <button type="button" class="isceb-pill-cta gold-text" data-action="go-profile-for-discussion">Register / Sign In ${ISCEB_THIN_ICONS.chevronRight}</button>
               </div>`
             : isPendingStu
-            ? `<div style="padding: 10px 12px; background: #FFFBEB; border: 1px solid #F59E0B; border-radius: 10px; font-size: 12px; color: #92400E; font-weight: 700;">
+            ? `<div style="padding: 10px 12px; background: #FFFBEB; border: 1px solid #F59E0B; border-radius: 12px; font-size: 12px; color: #92400E; font-weight: 700;">
                 Pending ISCEB Admin Approval — Asking &amp; answering unlock once Admin approves your registration.
               </div>`
             : `<form class="discussion-reply-form" data-thread-id="${escapeHtml(thread.id)}" style="display: flex; gap: 8px; align-items: flex-end; flex-wrap: wrap;">
-                <textarea class="textarea discussion-reply-input" rows="2" placeholder="Write your answer or peer explanation..." style="flex: 1 1 260px; min-height: 46px;" required></textarea>
-                <button type="submit" class="btn btn-primary" style="min-height: 46px;">Post Answer</button>
+                <textarea class="textarea discussion-reply-input" rows="2" placeholder="Write your answer or peer explanation..." style="flex: 1 1 260px; min-height: 46px; border-radius: 12px; border-color: #C9D8EC; background: #FFFFFF;" required></textarea>
+                <button type="submit" class="isceb-pill-cta gold-text" style="min-height: 46px; padding: 0 18px;">${ISCEB_THIN_ICONS.send} Post Answer</button>
               </form>`;
 
           return `
-            <div class="card" style="margin-bottom: 14px; display: grid; gap: 10px;">
-              <div style="display: flex; justify-content: space-between; align-items: flex-start; gap: 10px; flex-wrap: wrap;">
-                <div style="display: flex; gap: 6px; align-items: center; flex-wrap: wrap;">
-                  <span class="badge" style="background: rgba(11, 31, 59, 0.08); color: var(--navy);">${escapeHtml(thread.moduleTag)}</span>
-                  ${getDiscussionRoleBadgeHtml(thread.authorRole)}
-                  <span class="badge" style="background: ${thread.isResolved ? "#DCFCE7" : "#FEF3C7"}; color: ${thread.isResolved ? "#15803D" : "#92400E"};">
-                    ${thread.isResolved ? "Answered" : "Open Question"}
-                  </span>
+            <div class="isceb-qa-card" style="display: grid; gap: 10px;">
+              <div style="display: flex; align-items: flex-start; gap: 12px;">
+                <div class="isceb-navy-disc" style="width: 44px; height: 44px;">${ISCEB_THIN_ICONS.user}</div>
+                <div style="min-width: 0; flex: 1;">
+                  <div style="display: flex; justify-content: space-between; align-items: flex-start; gap: 8px; flex-wrap: wrap;">
+                    <div style="display: flex; gap: 6px; align-items: center; flex-wrap: wrap;">
+                      <span class="badge" style="background: #E8F1FC; color: #0E3160; border: 1px solid #C9D8EC;">${escapeHtml(thread.moduleTag)}</span>
+                      ${getDiscussionRoleBadgeHtml(thread.authorRole)}
+                      <span class="isceb-status-soft ${thread.isResolved ? "done" : "pending"}" style="padding: 3px 9px; font-size: 10.5px;">
+                        ${thread.isResolved ? "Answered" : "Open Question"}
+                      </span>
+                    </div>
+                    ${
+                      canModerate
+                        ? `<div style="display: flex; gap: 6px; flex-wrap: wrap;">
+                            <button type="button" class="btn btn-outline btn-sm" style="border-radius: 999px;" data-action="toggle-resolve-discussion" data-thread-id="${escapeHtml(thread.id)}">
+                              ${thread.isResolved ? "Re-open" : "Mark Answered"}
+                            </button>
+                            <button type="button" class="btn btn-outline btn-sm" style="border-radius: 999px; color: var(--err);" data-action="delete-discussion-thread" data-thread-id="${escapeHtml(thread.id)}">Delete</button>
+                          </div>`
+                        : ""
+                    }
+                  </div>
+                  <h3 style="margin: 6px 0 4px; color: #0B2545; font-size: 15.5px; font-weight: 800;">Q: ${escapeHtml(thread.title)}</h3>
+                  <p style="margin: 0 0 5px; font-size: 13.5px; color: #334155; white-space: pre-wrap; line-height: 1.55;">${escapeHtml(thread.question)}</p>
+                  <div style="font-size: 11.5px; color: #64748B;">Asked by <strong>${escapeHtml(thread.authorName)}</strong> &bull; ${escapeHtml(new Date(thread.timestampMs).toLocaleString())}</div>
                 </div>
-                ${
-                  canModerate
-                    ? `<div style="display: flex; gap: 6px; flex-wrap: wrap;">
-                        <button type="button" class="btn btn-outline btn-sm" data-action="toggle-resolve-discussion" data-thread-id="${escapeHtml(thread.id)}">
-                          ${thread.isResolved ? "Re-open" : "Mark Answered"}
-                        </button>
-                        <button type="button" class="btn btn-outline btn-sm" style="color: var(--err);" data-action="delete-discussion-thread" data-thread-id="${escapeHtml(thread.id)}">Delete</button>
-                      </div>`
-                    : ""
-                }
               </div>
 
-              <div>
-                <h3 style="margin: 0 0 6px; color: var(--navy); font-size: 16.5px;">${escapeHtml(thread.title)}</h3>
-                <p style="margin: 0 0 6px; font-size: 14px; color: var(--text); white-space: pre-wrap; line-height: 1.55;">${escapeHtml(thread.question)}</p>
-                <div style="font-size: 11.5px; color: var(--muted);">Asked by ${escapeHtml(thread.authorName)} • ${escapeHtml(new Date(thread.timestampMs).toLocaleString())}</div>
-              </div>
-
-              <div style="border-top: 1px solid var(--border); padding-top: 10px; display: grid; gap: 8px;">
-                <div style="font-size: 12.5px; font-weight: 700; color: var(--navy);">
+              <div style="border-top: 1px solid #DCE7F5; padding-top: 10px; display: grid; gap: 8px;">
+                <div style="font-size: 12px; font-weight: 800; color: #0B2545;">
                   Answers &amp; Peer Discussion (${(thread.replies || []).length})
                 </div>
                 ${repliesHtml}
@@ -4872,35 +4982,31 @@ function renderDiscussionBox() {
           `;
         })
         .join("")
-    : `<div class="card" style="text-align: center; padding: 28px;">
-        <h3 style="margin: 0 0 6px; color: var(--navy);">No Discussions Found</h3>
-        <p style="margin: 0; color: var(--muted); font-size: 13.5px;">Ask a question so fellow approved students and instructors can discuss it with you.</p>
+    : `<div class="isceb-clean-card" style="text-align: center; padding: 28px;">
+        <h3 style="margin: 0 0 6px; color: #0B2545;">No Discussions Found</h3>
+        <p style="margin: 0; color: #526780; font-size: 13.5px;">Ask a question so fellow approved students and instructors can discuss it with you.</p>
       </div>`;
 
   return `
     ${renderPendingApprovalBanner("the Discussion Box")}
-    <div class="card card-navy" style="margin-bottom: 16px;">
-      <div style="display: flex; justify-content: space-between; align-items: center; gap: 12px; flex-wrap: wrap;">
-        <div style="min-width: 0; flex: 1 1 240px;">
-          <span class="badge badge-gold">OPEN COMMUNITY Q&amp;A • ${allThreads.length} TOPICS • ${totalReplies} REPLIES</span>
-          <h2 style="margin: 6px 0 4px; color: #fff; font-size: 20px;">ISCEB Student Discussion Box</h2>
-          <p style="margin: 0; font-size: 12.5px; color: #CBD5E1;">Open to approved ISCEB students &amp; instructors — ask questions anytime and answer classmates across Web &amp; Android.</p>
-        </div>
-        ${
-          isGuest
-            ? `<button type="button" class="btn btn-gold" data-action="go-profile-for-discussion">Register to Ask / Answer</button>`
-            : isPendingStu
-            ? `<span class="badge badge-warn">Posting Locked Until Admin Approval</span>`
-            : `<button type="button" class="btn btn-gold" id="openAskDiscussionBtn" data-action="open-ask-discussion">+ Ask a Question</button>`
-        }
-      </div>
+    ${renderPageHeroBannerHtml({
+      title: "Questions & Answers",
+      subtitle: `Ask, Answer and Learn Together • ${allThreads.length} Topics • ${totalReplies} Replies`,
+      iconSvg: ISCEB_THIN_ICONS.chat,
+      actionsHtml: isGuest
+        ? `<button type="button" class="btn btn-gold btn-sm" data-action="go-profile-for-discussion" style="border-radius: 999px; font-weight: 800;">Register to Ask / Answer</button>`
+        : isPendingStu
+        ? `<span class="badge badge-warn">Posting Locked Until Admin Approval</span>`
+        : `<button type="button" class="btn btn-gold btn-sm" id="openAskDiscussionBtn" data-action="open-ask-discussion" style="border-radius: 999px; font-weight: 800;">+ Ask a Question</button>`
+    })}
+
+    <div class="isceb-pill-row" role="tablist" aria-label="Discussion filter">
+      ${filtersHtml}
     </div>
 
-    <div class="card" style="margin-bottom: 16px; display: grid; gap: 10px; padding: 14px;">
-      <input type="search" id="discussionSearchInput" class="input" placeholder="Search questions, replies, or module tags..." value="${escapeHtml(discussionSearchQuery)}" />
-      <div style="display: flex; gap: 8px; flex-wrap: wrap; align-items: center;">
-        ${filtersHtml}
-      </div>
+    <div style="position: relative; margin-bottom: 14px;">
+      <span style="position: absolute; left: 13px; top: 50%; transform: translateY(-50%); color: #64748B; display: inline-flex; pointer-events: none;">${ISCEB_THIN_ICONS.search}</span>
+      <input type="search" id="discussionSearchInput" class="input" style="padding-left: 38px; border-radius: 999px; border-color: #C9D8EC; background: #FFFFFF;" placeholder="Search questions, replies, or module tags..." value="${escapeHtml(discussionSearchQuery)}" />
     </div>
 
     ${cardsHtml}

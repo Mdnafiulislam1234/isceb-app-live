@@ -1,6 +1,7 @@
 package com.example.ui.screens
 
 import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
@@ -36,6 +37,8 @@ import com.example.model.DiscussionReply
 import com.example.model.DiscussionThread
 import com.example.model.UserProfile
 import com.example.model.UserRole
+import com.example.ui.components.IscebPageHeroBanner
+import com.example.ui.components.PageHeroIconType
 import com.example.ui.icons.Forum
 import com.example.ui.theme.BgLight
 import com.example.ui.theme.GoldDark
@@ -174,115 +177,72 @@ fun DiscussionBoxScreen(
             contentPadding = PaddingValues(16.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
-            // Header Banner
+            // Unified Navy + Gold Hero Banner
             item {
-                Surface(
-                    shape = RoundedCornerShape(16.dp),
-                    color = NavyDark,
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    Column(
-                        modifier = Modifier.padding(16.dp),
-                        verticalArrangement = Arrangement.spacedBy(10.dp)
-                    ) {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(10.dp)
-                        ) {
-                            Surface(
-                                shape = CircleShape,
-                                color = GoldMetallic.copy(alpha = 0.18f),
-                                modifier = Modifier.size(42.dp)
-                            ) {
-                                Box(contentAlignment = Alignment.Center) {
-                                    Icon(
-                                        imageVector = Icons.Filled.Forum,
-                                        contentDescription = null,
-                                        tint = GoldMetallic,
-                                        modifier = Modifier.size(22.dp)
-                                    )
-                                }
-                            }
-                            Column(modifier = Modifier.weight(1f)) {
-                                Text(
-                                    text = "ISCEB Student Discussion Box",
-                                    color = Color.White,
-                                    fontWeight = FontWeight.Bold,
-                                    fontSize = 15.5.sp
-                                )
-                                Text(
-                                    text = "Open to every registered student — ask questions on any topic and answer classmates.",
-                                    color = Color(0xFFCBD5E1),
-                                    fontSize = 12.sp,
-                                    lineHeight = 16.sp
-                                )
-                            }
-                        }
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    IscebPageHeroBanner(
+                        title = "Questions & Answers",
+                        subtitle = "Ask, Answer and Learn Together • ${discussions.size} Topics • ${discussions.sumOf { it.replies.size }} Replies",
+                        iconType = PageHeroIconType.CHAT
+                    )
 
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Surface(
-                                shape = RoundedCornerShape(8.dp),
-                                color = Color.White.copy(alpha = 0.12f)
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        if (canPostInDiscussion) {
+                            Button(
+                                onClick = { showAskDialog = true },
+                                colors = ButtonDefaults.buttonColors(
+                                    containerColor = Color(0xFFF3CF65),
+                                    contentColor = Color(0xFF081E3B)
+                                ),
+                                shape = RoundedCornerShape(999.dp),
+                                contentPadding = PaddingValues(horizontal = 18.dp, vertical = 10.dp),
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .defaultMinSize(minHeight = 48.dp)
+                                    .testTag("btn_ask_discussion_question")
                             ) {
+                                Icon(
+                                    imageVector = Icons.Filled.Add,
+                                    contentDescription = null,
+                                    modifier = Modifier.size(17.dp)
+                                )
+                                Spacer(modifier = Modifier.width(6.dp))
                                 Text(
-                                    text = "${discussions.size} Topics • ${discussions.sumOf { it.replies.size }} Replies",
-                                    color = GoldMetallic,
-                                    fontSize = 11.5.sp,
-                                    fontWeight = FontWeight.SemiBold,
-                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
+                                    text = "Ask a Question",
+                                    fontWeight = FontWeight.ExtraBold,
+                                    fontSize = 13.sp
                                 )
                             }
-                            Spacer(modifier = Modifier.weight(1f))
-                            if (canPostInDiscussion) {
-                                Button(
-                                    onClick = { showAskDialog = true },
-                                    colors = ButtonDefaults.buttonColors(
-                                        containerColor = GoldMetallic,
-                                        contentColor = NavyDark
-                                    ),
-                                    shape = RoundedCornerShape(10.dp),
-                                    contentPadding = PaddingValues(horizontal = 14.dp, vertical = 8.dp),
-                                    modifier = Modifier
-                                        .defaultMinSize(minHeight = 48.dp)
-                                        .testTag("btn_ask_discussion_question")
-                                ) {
-                                    Icon(
-                                        imageVector = Icons.Filled.Add,
-                                        contentDescription = null,
-                                        modifier = Modifier.size(16.dp)
-                                    )
-                                    Spacer(modifier = Modifier.width(6.dp))
-                                    Text(
-                                        text = "Ask Question",
-                                        fontWeight = FontWeight.Bold,
-                                        fontSize = 13.sp
-                                    )
-                                }
-                            } else {
-                                OutlinedButton(
-                                    onClick = onGoToProfileRegister,
-                                    colors = ButtonDefaults.outlinedButtonColors(contentColor = GoldMetallic),
-                                    shape = RoundedCornerShape(10.dp),
-                                    modifier = Modifier
-                                        .defaultMinSize(minHeight = 48.dp)
-                                        .testTag("btn_discussion_register_prompt")
-                                ) {
-                                    Icon(
-                                        imageVector = Icons.Filled.Lock,
-                                        contentDescription = null,
-                                        modifier = Modifier.size(15.dp)
-                                    )
-                                    Spacer(modifier = Modifier.width(6.dp))
-                                    Text(
-                                        text = if (isPendingStudentLock) "Pending Admin Approval" else "Register to Ask / Reply",
-                                        fontWeight = FontWeight.Bold,
-                                        fontSize = 12.sp
-                                    )
-                                }
+                        } else {
+                            OutlinedButton(
+                                onClick = onGoToProfileRegister,
+                                colors = ButtonDefaults.outlinedButtonColors(
+                                    containerColor = Color(0xFFF4F8FD),
+                                    contentColor = Color(0xFF0B2545)
+                                ),
+                                border = BorderStroke(1.dp, Color(0xFFC9D8EC)),
+                                shape = RoundedCornerShape(999.dp),
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .defaultMinSize(minHeight = 48.dp)
+                                    .testTag("btn_discussion_register_prompt")
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Filled.Lock,
+                                    contentDescription = null,
+                                    tint = GoldDark,
+                                    modifier = Modifier.size(15.dp)
+                                )
+                                Spacer(modifier = Modifier.width(6.dp))
+                                Text(
+                                    text = if (isPendingStudentLock) "Pending Admin Approval" else "Register to Ask / Reply",
+                                    fontWeight = FontWeight.Bold,
+                                    fontSize = 12.sp
+                                )
                             }
                         }
                     }
@@ -360,12 +320,12 @@ fun DiscussionBoxScreen(
                             }
                         },
                         singleLine = true,
-                        shape = RoundedCornerShape(12.dp),
+                        shape = RoundedCornerShape(999.dp),
                         colors = OutlinedTextFieldDefaults.colors(
                             focusedContainerColor = Color.White,
                             unfocusedContainerColor = Color.White,
-                            focusedBorderColor = NavyPrimary,
-                            unfocusedBorderColor = Color(0xFFD0D7DE)
+                            focusedBorderColor = Color(0xFF0E3160),
+                            unfocusedBorderColor = Color(0xFFC9D8EC)
                         ),
                         modifier = Modifier
                             .fillMaxWidth()
@@ -379,16 +339,32 @@ fun DiscussionBoxScreen(
                         horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
                         DiscussionFilter.entries.forEach { filter ->
+                            val isSel = selectedFilter == filter
                             FilterChip(
-                                selected = selectedFilter == filter,
+                                selected = isSel,
                                 onClick = { selectedFilter = filter },
+                                shape = RoundedCornerShape(999.dp),
                                 label = {
                                     Text(
                                         text = filter.label,
-                                        fontWeight = FontWeight.SemiBold,
-                                        fontSize = 12.5.sp
+                                        fontWeight = FontWeight.Bold,
+                                        fontSize = 12.sp
                                     )
                                 },
+                                colors = FilterChipDefaults.filterChipColors(
+                                    selectedContainerColor = Color(0xFFF3CF65),
+                                    selectedLabelColor = Color(0xFF081E3B),
+                                    containerColor = Color(0xFFF4F8FD),
+                                    labelColor = Color(0xFF0B2545)
+                                ),
+                                border = FilterChipDefaults.filterChipBorder(
+                                    enabled = true,
+                                    selected = isSel,
+                                    borderColor = Color(0xFFC9D8EC),
+                                    selectedBorderColor = Color(0xFFCFA226),
+                                    borderWidth = 1.dp,
+                                    selectedBorderWidth = 1.dp
+                                ),
                                 modifier = Modifier.testTag("chip_discussion_filter_${filter.name.lowercase()}")
                             )
                         }
@@ -485,14 +461,15 @@ private fun DiscussionThreadCard(
 
     Card(
         shape = RoundedCornerShape(16.dp),
-        colors = CardDefaults.cardColors(containerColor = Color.White),
-        elevation = CardDefaults.cardElevation(defaultElevation = 2.dp),
+        colors = CardDefaults.cardColors(containerColor = Color(0xFFF6F9FE)),
+        border = BorderStroke(1.dp, Color(0xFFD5E3F4)),
+        elevation = CardDefaults.cardElevation(defaultElevation = 1.5.dp),
         modifier = Modifier
             .fillMaxWidth()
             .testTag("discussion_thread_card_${thread.id}")
     ) {
         Column(
-            modifier = Modifier.padding(16.dp),
+            modifier = Modifier.padding(14.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
             // Badges row
@@ -534,9 +511,7 @@ private fun DiscussionThreadCard(
                 if (canModerateThread && !thread.id.startsWith("thread-isceb-welcome")) {
                     IconButton(
                         onClick = onToggleResolved,
-                        modifier = Modifier
-                            .size(40.dp)
-                            .testTag("btn_toggle_resolved_${thread.id}")
+                        modifier = Modifier.testTag("btn_toggle_resolved_${thread.id}")
                     ) {
                         Icon(
                             imageVector = Icons.Filled.Check,
@@ -546,9 +521,7 @@ private fun DiscussionThreadCard(
                     }
                     IconButton(
                         onClick = onDeleteThread,
-                        modifier = Modifier
-                            .size(40.dp)
-                            .testTag("btn_delete_thread_${thread.id}")
+                        modifier = Modifier.testTag("btn_delete_thread_${thread.id}")
                     ) {
                         Icon(
                             imageVector = Icons.Filled.Delete,
@@ -663,9 +636,12 @@ private fun DiscussionThreadCard(
                             }
                         },
                         enabled = replyDraft.isNotBlank() && !isSubmittingReply,
-                        colors = ButtonDefaults.buttonColors(containerColor = NavyPrimary),
-                        shape = RoundedCornerShape(12.dp),
-                        contentPadding = PaddingValues(horizontal = 14.dp, vertical = 12.dp),
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = Color(0xFF082040),
+                            contentColor = Color(0xFFF4CE62)
+                        ),
+                        shape = RoundedCornerShape(999.dp),
+                        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
                         modifier = Modifier
                             .defaultMinSize(minWidth = 48.dp, minHeight = 52.dp)
                             .testTag("btn_send_reply_${thread.id}")

@@ -51,7 +51,9 @@ import com.example.R
 import com.example.model.CourseClass
 import com.example.model.CourseModule
 import com.example.model.CoursePart
+import com.example.ui.components.IscebPageHeroBanner
 import com.example.ui.components.ModuleCard
+import com.example.ui.components.PageHeroIconType
 import com.example.ui.theme.BgLight
 import com.example.ui.theme.GoldDark
 import com.example.ui.theme.GoldMetallic
@@ -127,52 +129,20 @@ fun ModulesScreen(
                 contentPadding = PaddingValues(bottom = 90.dp),
                 verticalArrangement = Arrangement.spacedBy(14.dp)
             ) {
-                // Header Info
+                // Unified Navy + Gold Hero Banner & Pill Filters
                 item {
                     Column(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(horizontal = 16.dp, vertical = 8.dp)
+                            .padding(horizontal = 16.dp, vertical = 10.dp)
                     ) {
-                        Text(
-                            text = "Curriculum Architecture",
-                            style = MaterialTheme.typography.headlineSmall.copy(
-                                fontWeight = FontWeight.ExtraBold,
-                                color = NavyPrimary,
-                                fontSize = 22.sp
-                            )
-                        )
-                        Text(
-                            text = "12 Modules • 48 Structured Classes (Part 1 Basic: 28 • Part 2 Advance: 20)",
-                            style = MaterialTheme.typography.bodySmall.copy(
-                                color = Color(0xFF6B7F96),
-                                fontSize = 12.sp
-                            )
+                        IscebPageHeroBanner(
+                            title = "Courses & Lectures",
+                            subtitle = "12 Modules • 48 Structured Classes",
+                            iconType = PageHeroIconType.BOOK
                         )
 
-                        Spacer(modifier = Modifier.height(14.dp))
-
-                        OutlinedTextField(
-                            value = searchQuery,
-                            onValueChange = { searchQuery = it },
-                            placeholder = { Text("Search modules or classes (e.g. Sourcing, LC, ERP)...") },
-                            singleLine = true,
-                            leadingIcon = {
-                                Icon(imageVector = Icons.Default.Search, contentDescription = null, tint = Color(0xFF7A8B9E))
-                            },
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .testTag("input_modules_search"),
-                            shape = RoundedCornerShape(12.dp),
-                            colors = OutlinedTextFieldDefaults.colors(
-                                focusedBorderColor = GoldMetallic,
-                                unfocusedBorderColor = Color(0xFFD6E2F0),
-                                focusedContainerColor = Color.White,
-                                unfocusedContainerColor = Color.White
-                            )
-                        )
-
-                        Spacer(modifier = Modifier.height(10.dp))
+                        Spacer(modifier = Modifier.height(12.dp))
 
                         LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             items(partTabs) { tab ->
@@ -180,21 +150,53 @@ fun ModulesScreen(
                                 FilterChip(
                                     selected = isSel,
                                     onClick = { selectedPart = tab },
-                                    label = { Text(tab, fontSize = 11.sp, fontWeight = if (isSel) FontWeight.Bold else FontWeight.Normal) },
+                                    shape = RoundedCornerShape(999.dp),
+                                    label = {
+                                        Text(
+                                            text = tab,
+                                            fontSize = 11.5.sp,
+                                            fontWeight = FontWeight.Bold
+                                        )
+                                    },
                                     colors = FilterChipDefaults.filterChipColors(
-                                        selectedContainerColor = NavyPrimary,
-                                        selectedLabelColor = GoldMetallic,
-                                        containerColor = Color.White,
-                                        labelColor = NavyPrimary
+                                        selectedContainerColor = Color(0xFFF3CF65),
+                                        selectedLabelColor = Color(0xFF081E3B),
+                                        containerColor = Color(0xFFF4F8FD),
+                                        labelColor = Color(0xFF0B2545)
                                     ),
                                     border = FilterChipDefaults.filterChipBorder(
                                         enabled = true,
                                         selected = isSel,
-                                        borderColor = if (isSel) GoldMetallic else Color(0xFFD6E2F0)
+                                        borderColor = Color(0xFFC9D8EC),
+                                        selectedBorderColor = Color(0xFFCFA226),
+                                        borderWidth = 1.dp,
+                                        selectedBorderWidth = 1.dp
                                     )
                                 )
                             }
                         }
+
+                        Spacer(modifier = Modifier.height(8.dp))
+
+                        OutlinedTextField(
+                            value = searchQuery,
+                            onValueChange = { searchQuery = it },
+                            placeholder = { Text("Search modules or classes (e.g. Sourcing, LC, ERP)...") },
+                            singleLine = true,
+                            leadingIcon = {
+                                Icon(imageVector = Icons.Default.Search, contentDescription = null, tint = Color(0xFF64748B))
+                            },
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .testTag("input_modules_search"),
+                            shape = RoundedCornerShape(999.dp),
+                            colors = OutlinedTextFieldDefaults.colors(
+                                focusedBorderColor = Color(0xFF0E3160),
+                                unfocusedBorderColor = Color(0xFFC9D8EC),
+                                focusedContainerColor = Color.White,
+                                unfocusedContainerColor = Color.White
+                            )
+                        )
                     }
                 }
 

@@ -1555,3 +1555,312 @@ button, input, select, textarea {
   }
   .cert-signatories-grid { grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr) !important; }
 }
+
+/* ==================== Unified 4-Page Minimalist Navy + Gold + Ice-Blue System ==================== */
+.isceb-page-hero {
+  position: relative;
+  overflow: hidden;
+  border-radius: 18px;
+  padding: 20px 22px;
+  margin-bottom: 14px;
+  background: linear-gradient(135deg, #061A36 0%, #0E3160 58%, #16447D 100%);
+  color: #FFFFFF;
+  box-shadow: 0 10px 26px rgba(6, 26, 54, 0.16);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px;
+  flex-wrap: wrap;
+}
+
+.isceb-page-hero::before {
+  content: "";
+  position: absolute;
+  right: -36px;
+  bottom: -48px;
+  width: 240px;
+  height: 120px;
+  border-radius: 50%;
+  background: radial-gradient(ellipse at center, rgba(56, 128, 224, 0.28) 0%, rgba(56, 128, 224, 0) 70%);
+  pointer-events: none;
+}
+
+.isceb-hero-ribbon {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+}
+
+.isceb-hero-left {
+  position: relative;
+  z-index: 1;
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  min-width: 0;
+  flex: 1 1 240px;
+}
+
+.isceb-hero-icon-wrap {
+  width: 48px;
+  height: 48px;
+  border-radius: 14px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: rgba(255, 255, 255, 0.08);
+  border: 1px solid rgba(244, 226, 163, 0.35);
+  color: #F3CF65;
+  flex-shrink: 0;
+}
+
+.isceb-hero-title {
+  margin: 0;
+  font-size: 20px;
+  font-weight: 800;
+  letter-spacing: -0.01em;
+  color: #FFFFFF;
+  line-height: 1.2;
+}
+
+.isceb-hero-sub {
+  margin: 4px 0 0;
+  font-size: 12.5px;
+  font-weight: 500;
+  color: rgba(226, 236, 249, 0.88);
+  line-height: 1.35;
+}
+
+.isceb-hero-actions {
+  position: relative;
+  z-index: 1;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.isceb-pill-row {
+  display: flex;
+  gap: 8px;
+  flex-wrap: nowrap;
+  overflow-x: auto;
+  padding: 2px 0 6px;
+  margin-bottom: 10px;
+  scrollbar-width: none;
+}
+
+.isceb-pill-row::-webkit-scrollbar {
+  display: none;
+}
+
+.isceb-pill-tab {
+  appearance: none;
+  border: 1px solid #C9D8EC;
+  background: #F4F8FD;
+  color: #0B2545;
+  font-size: 12px;
+  font-weight: 700;
+  padding: 8px 15px;
+  border-radius: 999px;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: background 0.16s ease, border-color 0.16s ease, box-shadow 0.16s ease, transform 0.12s ease;
+  min-height: 36px;
+}
+
+.isceb-pill-tab:hover {
+  border-color: #93B4DC;
+  background: #EBF3FC;
+}
+
+.isceb-pill-tab.active {
+  background: linear-gradient(135deg, #F8D467 0%, #DFB333 100%);
+  border-color: #CFA226;
+  color: #081E3B;
+  box-shadow: 0 4px 12px rgba(212, 175, 55, 0.28);
+}
+
+.isceb-clean-card {
+  background: #FFFFFF;
+  border: 1px solid #D8E3F2;
+  border-radius: 16px;
+  padding: 14px;
+  margin-bottom: 12px;
+  box-shadow: 0 3px 12px rgba(7, 26, 51, 0.045);
+  transition: border-color 0.16s ease, box-shadow 0.16s ease;
+}
+
+.isceb-clean-card:hover {
+  border-color: #AFC4E2;
+  box-shadow: 0 6px 18px rgba(7, 26, 51, 0.075);
+}
+
+.isceb-clean-card.is-pinned {
+  background: linear-gradient(180deg, #FFFDF5 0%, #FFFFFF 100%);
+  border: 1.5px solid #DFB846;
+}
+
+.isceb-navy-badge {
+  width: 60px;
+  min-width: 60px;
+  min-height: 58px;
+  border-radius: 13px;
+  background: linear-gradient(145deg, #071D3C 0%, #103261 100%);
+  color: #FFFFFF;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  padding: 6px 4px;
+  flex-shrink: 0;
+  box-shadow: 0 4px 10px rgba(7, 26, 51, 0.14);
+}
+
+.isceb-navy-badge .badge-top {
+  font-size: 9.5px;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: rgba(226, 236, 249, 0.9);
+  line-height: 1.1;
+}
+
+.isceb-navy-badge .badge-num {
+  font-size: 21px;
+  font-weight: 800;
+  color: #F2CB5D;
+  line-height: 1.15;
+  margin-top: 2px;
+}
+
+.isceb-navy-disc {
+  width: 48px;
+  height: 48px;
+  border-radius: 50%;
+  background: linear-gradient(145deg, #071D3C 0%, #123768 100%);
+  color: #FFFFFF;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  box-shadow: 0 4px 10px rgba(7, 26, 51, 0.14);
+}
+
+.isceb-navy-disc.disc-gold {
+  color: #F5CE62;
+}
+
+.isceb-chevron-btn {
+  width: 34px;
+  height: 34px;
+  border-radius: 50%;
+  background: #F1F6FC;
+  border: 1px solid #D5E2F2;
+  color: #0E3160;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+
+.isceb-slim-progress {
+  width: 100%;
+  height: 6px;
+  border-radius: 999px;
+  background: #E2EAF4;
+  overflow: hidden;
+  margin-top: 6px;
+}
+
+.isceb-slim-progress-fill {
+  height: 100%;
+  border-radius: 999px;
+  background: linear-gradient(90deg, #D4AF37 0%, #E7C65E 100%);
+  transition: width 0.25s ease;
+}
+
+.isceb-slim-progress-fill.done {
+  background: linear-gradient(90deg, #0F766E 0%, #14B8A6 100%);
+}
+
+.isceb-meta-inline {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 12px;
+  color: #526780;
+  font-weight: 500;
+}
+
+.isceb-status-soft {
+  display: inline-flex;
+  align-items: center;
+  padding: 4px 11px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 700;
+  white-space: nowrap;
+}
+
+.isceb-status-soft.pending {
+  background: #FEF3C7;
+  color: #92400E;
+  border: 1px solid #FDE68A;
+}
+
+.isceb-status-soft.upcoming {
+  background: #E0F2FE;
+  color: #075985;
+  border: 1px solid #BAE6FD;
+}
+
+.isceb-status-soft.done {
+  background: #DCFCE7;
+  color: #166534;
+  border: 1px solid #BBF7D0;
+}
+
+.isceb-status-soft.closed {
+  background: #FEE2E2;
+  color: #991B1B;
+  border: 1px solid #FECACA;
+}
+
+.isceb-pill-cta {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  border-radius: 999px;
+  padding: 7px 14px;
+  font-size: 12px;
+  font-weight: 700;
+  border: 1px solid transparent;
+  background: #082040;
+  color: #FFFFFF;
+  cursor: pointer;
+  white-space: nowrap;
+  min-height: 36px;
+}
+
+.isceb-pill-cta.gold-text {
+  color: #F4CE62;
+}
+
+.isceb-pill-cta:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+
+.isceb-qa-card {
+  background: #F6F9FE;
+  border: 1px solid #D5E3F4;
+  border-radius: 16px;
+  padding: 14px;
+  margin-bottom: 12px;
+  box-shadow: 0 2px 10px rgba(7, 26, 51, 0.04);
+}
+

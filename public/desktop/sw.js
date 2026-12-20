@@ -20,7 +20,12 @@ const SHELL_ASSETS = [
   "./member-mashiur.webp",
   "./member-shajibul.webp",
   "./member-tonmoy.webp",
-  "./hero-supply-chain.jpg"
+  "./hero-supply-chain.jpg",
+  "./fonts/plus-jakarta-sans-300.ttf",
+  "./fonts/plus-jakarta-sans-400.ttf",
+  "./fonts/plus-jakarta-sans-500.ttf",
+  "./fonts/plus-jakarta-sans-600.ttf",
+  "./fonts/plus-jakarta-sans-700.ttf"
 ];
 
 self.addEventListener("install", (event) => {

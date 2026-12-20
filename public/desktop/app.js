@@ -305,6 +305,162 @@ let examCountdownInterval = null;
 let examModalSession = null;
 let demoCertificateActive = false;
 let courseDetailOpen = false;
+let lastRenderedViewKey = "";
+let appInstallStats = (() => {
+  try {
+    const raw = localStorage.getItem("isceb_app_install_stats_v1");
+    if (raw) {
+      const parsed = JSON.parse(raw);
+      if (parsed && typeof parsed.totalInstalls === "number") return parsed;
+    }
+  } catch (_) {}
+  return null;
+})();
+if (typeof window !== "undefined" && window.history && "scrollRestoration" in window.history) {
+  try { window.history.scrollRestoration = "manual"; } catch (_) {}
+}
+
+function resetViewportScrollTop() {
+  try {
+    window.scrollTo({ top: 0, left: 0, behavior: "instant" });
+  } catch (_) {
+    try { window.scrollTo(0, 0); } catch (__) {}
+  }
+  if (document.documentElement) document.documentElement.scrollTop = 0;
+  if (document.body) document.body.scrollTop = 0;
+  const mainArea = document.querySelector(".main-area");
+  if (mainArea && mainArea.scrollTop) mainArea.scrollTop = 0;
+  const mainContent = document.getElementById("mainContent");
+  if (mainContent && mainContent.scrollTop) mainContent.scrollTop = 0;
+}
+
+function getOrCreateInstallId() {
+  const key = "isceb_install_id_v1";
+  try {
+    const existing = localStorage.getItem(key);
+    if (existing && /^[a-zA-Z0-9_-]{8,100}$/.test(existing)) return existing;
+    const rand = (typeof crypto !== "undefined" && crypto.randomUUID)
+      ? crypto.randomUUID().replace(/-/g, "")
+      : `${Date.now()}_${Math.random().toString(36).slice(2, 12)}`;
+    const id = `web_${rand}`;
+    localStorage.setItem(key, id);
+    return id;
+  } catch (_) {
+    return `web_${Date.now()}`;
+  }
+}
+
+function isInstalledPwaMode() {
+  try {
+    if (localStorage.getItem("isceb_pwa_installed") === "1") return true;
+  } catch (_) {}
+  try {
+    if (window.matchMedia && window.matchMedia("(display-mode: standalone)").matches) return true;
+  } catch (_) {}
+  return Boolean(window.navigator && window.navigator.standalone === true);
+}
+
+async function recordAppInstallToFirestore() {
+  const fb = await initFirebaseSdk();
+  if (!fb || !cloudUser) return;
+  try {
+    const { doc, getDoc, setDoc, updateDoc, serverTimestamp } = fb.fsMod;
+    const installId = getOrCreateInstallId();
+    const standalone = isInstalledPwaMode();
+    const platform = standalone ? "WEB_PWA" : "WEB_BROWSER";
+    const appVersion = String(pwaBuildInfo?.buildId || state.manifest?.versionTag || "PWA").slice(0, 60);
+    const nowMs = Date.now();
+    const ref = doc(fb.db, "app_installs", installId);
+    const snap = await getDoc(ref);
+    if (!snap.exists()) {
+      await setDoc(ref, {
+        installId,
+        ownerUid: cloudUser.uid,
+        platform,
+        appVersion,
+        isStandalone: standalone,
+        firstSeenMs: nowMs,
+        lastSeenMs: nowMs,
+        updatedAt: serverTimestamp()
+      });
+    } else {
+      const existing = snap.data() || {};
+      const nextLastMs = Math.max(nowMs, Number(existing.lastSeenMs || 0));
+      await updateDoc(ref, {
+        installId: existing.installId || installId,
+        ownerUid: existing.ownerUid || cloudUser.uid,
+        platform,
+        appVersion,
+        isStandalone: standalone,
+        firstSeenMs: Number(existing.firstSeenMs || nowMs),
+        lastSeenMs: nextLastMs,
+        updatedAt: serverTimestamp()
+      });
+    }
+  } catch (_) {}
+}
+
+async function fetchAppInstallStatsFromFirestore(showFeedback = false) {
+  const fb = await initFirebaseSdk();
+  if (!fb || !cloudUser) {
+    if (showFeedback) showToast("Sign in with Google to sync live install count.", true);
+    return appInstallStats;
+  }
+  const { doc, getDoc, setDoc, collection, getDocs, serverTimestamp } = fb.fsMod;
+  const isPrivilegedAdmin = isAdminUser() || isAuthorizedCloudAdminEmail(cloudUser.email);
+  try {
+    if (isPrivilegedAdmin) {
+      const snap = await getDocs(collection(fb.db, "app_installs"));
+      let androidInstalls = 0;
+      let pwaInstalls = 0;
+      let webInstalls = 0;
+      snap.forEach((docSnap) => {
+        const d = docSnap.data() || {};
+        if (d.platform === "ANDROID_APK") androidInstalls += 1;
+        else if (d.platform === "WEB_PWA") pwaInstalls += 1;
+        else webInstalls += 1;
+      });
+      const stats = {
+        totalInstalls: androidInstalls + pwaInstalls + webInstalls,
+        androidInstalls,
+        pwaInstalls,
+        webInstalls,
+        updatedAtMs: Date.now()
+      };
+      appInstallStats = stats;
+      try { localStorage.setItem("isceb_app_install_stats_v1", JSON.stringify(stats)); } catch (_) {}
+      try {
+        await setDoc(doc(fb.db, "app_stats", "installs"), {
+          ...stats,
+          updatedAt: serverTimestamp()
+        });
+      } catch (_) {}
+      if (showFeedback) {
+        showToast(`Synced live installs: ${stats.totalInstalls} total (Android: ${stats.androidInstalls}, PWA: ${stats.pwaInstalls}, Web: ${stats.webInstalls}).`);
+      }
+      render();
+      return stats;
+    } else {
+      const snap = await getDoc(doc(fb.db, "app_stats", "installs"));
+      if (snap.exists()) {
+        const d = snap.data() || {};
+        const stats = {
+          totalInstalls: Number(d.totalInstalls || 0),
+          androidInstalls: Number(d.androidInstalls || 0),
+          pwaInstalls: Number(d.pwaInstalls || 0),
+          webInstalls: Number(d.webInstalls || 0),
+          updatedAtMs: Number(d.updatedAtMs || Date.now())
+        };
+        appInstallStats = stats;
+        try { localStorage.setItem("isceb_app_install_stats_v1", JSON.stringify(stats)); } catch (_) {}
+        if (showFeedback) showToast(`Live installs: ${stats.totalInstalls}`);
+        render();
+        return stats;
+      }
+    }
+  } catch (_) {}
+  return appInstallStats;
+}
 let pendingMediaAfterSignIn = null;
 let selectedLoginAdminId = ADMIN_AMIRUL_ID;
 let desktopAdminAuthMode = "login"; // login | setup | reset
@@ -2677,9 +2833,11 @@ async function syncFromCloudFirestore(silent = false) {
       mergeCloudDiscussionsIntoState(cloudDiscussionThreadsCache, cloudDiscussionRepliesCache);
     } catch (_) {}
     saveState();
+    await recordAppInstallToFirestore();
     if (isAdminUser() || isAuthorizedCloudAdminEmail(cloudUser.email)) {
       await fetchCloudRegisteredUsers(false);
     }
+    await fetchAppInstallStatsFromFirestore(false);
     updateChromeBadges();
     render();
     if (!silent) showToast(`Synced Live Cloud Curriculum (${state.manifest.versionTag})`);
@@ -2924,6 +3082,31 @@ function renderDashboard() {
         <div class="stat-label">Active Study Time</div>
         <div class="stat-value">${formatSeconds(stats.totalSeconds)}</div>
         <div class="stat-sub">PGD Certificate: <span style="white-space: nowrap; font-weight: 700;">${stats.certEligible ? "Eligible" : "Locked"}</span></div>
+      </div>
+    </div>
+
+    <div class="install-stats-strip">
+      <div style="min-width: 0;">
+        <div style="font-size: 13px; font-weight: 800; color: #0B2545;">App Installs &amp; Active Devices</div>
+        <div style="font-size: 11.5px; color: #475569;">
+          ${
+            appInstallStats
+              ? `Signed-in unique installs synced via cloud${appInstallStats.updatedAtMs ? ` • Updated ${escapeHtml(new Date(appInstallStats.updatedAtMs).toLocaleDateString())}` : ""}`
+              : "Connect Google Cloud Sync to record &amp; view live signed-in install totals."
+          }
+        </div>
+      </div>
+      <div class="install-stats-pills">
+        ${
+          appInstallStats
+            ? `
+              <span class="install-pill total">Total: ${appInstallStats.totalInstalls}</span>
+              <span class="install-pill">Android: ${appInstallStats.androidInstalls}</span>
+              <span class="install-pill">PWA: ${appInstallStats.pwaInstalls}</span>
+              <span class="install-pill">Web: ${appInstallStats.webInstalls}</span>
+            `
+            : `<button type="button" class="btn btn-outline btn-sm" data-action="refresh-install-stats">${cloudUser ? "Sync Install Count" : "Sign In to Sync"}</button>`
+        }
       </div>
     </div>
 
@@ -6248,6 +6431,20 @@ function renderAdmin() {
         </div>
 
         <div style="margin-top: 14px; padding-top: 12px; border-top: 1px solid var(--border); display: grid; gap: 8px;">
+          <div style="font-size: 12.5px; font-weight: 800; color: var(--navy);">App Install Counter (Android &amp; Web PWA)</div>
+          <div style="font-size: 11.5px; color: var(--muted);">
+            ${
+              appInstallStats
+                ? `Total Signed-in Installs: <strong>${appInstallStats.totalInstalls}</strong> • Android APK: <strong>${appInstallStats.androidInstalls}</strong> • Installed PWA: <strong>${appInstallStats.pwaInstalls}</strong> • Browser: <strong>${appInstallStats.webInstalls}</strong>`
+                : "No cloud install count synced yet. Tap Refresh to count unique signed-in installations."
+            }
+          </div>
+          <div style="display: flex; gap: 8px; flex-wrap: wrap;">
+            <button type="button" class="btn btn-outline btn-sm" data-action="refresh-install-stats">Refresh Install Count</button>
+          </div>
+        </div>
+
+        <div style="margin-top: 14px; padding-top: 12px; border-top: 1px solid var(--border); display: grid; gap: 8px;">
           <div style="font-size: 12.5px; font-weight: 800; color: var(--navy);">Exams, MCQ Questions &amp; Deadlined Assignments</div>
           <div style="display: flex; gap: 8px; flex-wrap: wrap;">
             <button type="button" class="btn btn-primary btn-sm" data-action="admin-create-exam">+ Create Exam &amp; Questions</button>
@@ -6795,6 +6992,15 @@ function render() {
   else if (state.currentView === "profile") container.innerHTML = renderProfile();
   else if (state.currentView === "admin") container.innerHTML = renderAdmin();
   else container.innerHTML = renderDashboard();
+
+  const currentViewKey = `${state.currentView}:${state.currentView === "courses" && courseDetailOpen ? state.selectedClassId : ""}`;
+  if (currentViewKey !== lastRenderedViewKey) {
+    lastRenderedViewKey = currentViewKey;
+    resetViewportScrollTop();
+    if (typeof requestAnimationFrame === "function") {
+      requestAnimationFrame(resetViewportScrollTop);
+    }
+  }
 }
 
 function openAdminStudentProgressModal(uidKey, studentName) {
@@ -7268,9 +7474,11 @@ function setupListeners() {
 
   window.addEventListener("appinstalled", () => {
     deferredInstallPrompt = null;
+    try { localStorage.setItem("isceb_pwa_installed", "1"); } catch (_) {}
     const btn = document.getElementById("installPwaBtn");
     if (btn) btn.style.display = "none";
     showToast("ISCEB App installed! Future GitHub updates will auto-sync silently.");
+    recordAppInstallToFirestore().then(() => fetchAppInstallStatsFromFirestore(false)).catch(() => {});
     render();
   });
 
@@ -7296,8 +7504,10 @@ function setupListeners() {
     const navTarget = e.target.closest("[data-nav]");
     if (navTarget) {
       state.currentView = navTarget.dataset.nav;
+      if (navTarget.dataset.nav === "courses") courseDetailOpen = false;
       saveState();
       render();
+      resetViewportScrollTop();
       return;
     }
 
@@ -7354,6 +7564,12 @@ function setupListeners() {
     } else if (action === "signin-and-open-pending-media") {
       closeModal();
       signInWithGoogleCloud();
+    } else if (action === "refresh-install-stats") {
+      if (!cloudUser) {
+        signInWithGoogleCloud();
+      } else {
+        recordAppInstallToFirestore().then(() => fetchAppInstallStatsFromFirestore(true));
+      }
     } else if (action === "sync-local-media-to-cloud") {
       syncPendingLocalClassMediaToCloud(actBtn.dataset.classId);
     } else if (action === "toggle-complete-class") {

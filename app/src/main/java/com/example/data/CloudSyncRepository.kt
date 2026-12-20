@@ -1887,6 +1887,115 @@ class CloudSyncRepository(
         }
     }
 
+    data class AppInstallStats(
+        val totalInstalls: Int,
+        val androidInstalls: Int,
+        val pwaInstalls: Int,
+        val webInstalls: Int,
+        val updatedAtMs: Long
+    )
+
+    suspend fun recordAppInstall(
+        installId: String,
+        appVersion: String
+    ): Result<Unit> = withContext(Dispatchers.IO) {
+        return@withContext try {
+            val uid = requireUserId()
+            val safeId = sanitizeFirestoreId(installId)
+            val safeVersion = appVersion.ifBlank { "1.0" }.take(60)
+            val nowMs = System.currentTimeMillis()
+            val docRef = db.collection(COLLECTION_APP_INSTALLS).document(safeId)
+            val snap = docRef.get().await()
+            if (!snap.exists()) {
+                docRef.set(
+                    mapOf(
+                        "installId" to safeId,
+                        "ownerUid" to uid,
+                        "platform" to "ANDROID_APK",
+                        "appVersion" to safeVersion,
+                        "isStandalone" to true,
+                        "firstSeenMs" to nowMs,
+                        "lastSeenMs" to nowMs,
+                        "updatedAt" to FieldValue.serverTimestamp()
+                    )
+                ).await()
+            } else {
+                val existingLast = snap.getLong("lastSeenMs") ?: 0L
+                val existingFirst = snap.getLong("firstSeenMs") ?: nowMs
+                docRef.update(
+                    mapOf(
+                        "installId" to (snap.getString("installId") ?: safeId),
+                        "ownerUid" to (snap.getString("ownerUid") ?: uid),
+                        "platform" to "ANDROID_APK",
+                        "appVersion" to safeVersion,
+                        "isStandalone" to true,
+                        "firstSeenMs" to existingFirst,
+                        "lastSeenMs" to maxOf(nowMs, existingLast),
+                        "updatedAt" to FieldValue.serverTimestamp()
+                    )
+                ).await()
+            }
+            Result.success(Unit)
+        } catch (e: Exception) {
+            if (e is CancellationException) throw e
+            Result.failure(e)
+        }
+    }
+
+    suspend fun fetchAppInstallStats(isAdmin: Boolean): Result<AppInstallStats?> = withContext(Dispatchers.IO) {
+        return@withContext try {
+            requireUserId()
+            if (isAdmin) {
+                val snap = db.collection(COLLECTION_APP_INSTALLS).get().await()
+                var androidCount = 0
+                var pwaCount = 0
+                var webCount = 0
+                for (doc in snap.documents) {
+                    when (doc.getString("platform")) {
+                        "ANDROID_APK" -> androidCount++
+                        "WEB_PWA" -> pwaCount++
+                        else -> webCount++
+                    }
+                }
+                val stats = AppInstallStats(
+                    totalInstalls = androidCount + pwaCount + webCount,
+                    androidInstalls = androidCount,
+                    pwaInstalls = pwaCount,
+                    webInstalls = webCount,
+                    updatedAtMs = System.currentTimeMillis()
+                )
+                runCatching {
+                    db.collection(COLLECTION_APP_STATS).document(INSTALL_STATS_DOC_ID).set(
+                        mapOf(
+                            "totalInstalls" to stats.totalInstalls.toLong(),
+                            "androidInstalls" to stats.androidInstalls.toLong(),
+                            "pwaInstalls" to stats.pwaInstalls.toLong(),
+                            "webInstalls" to stats.webInstalls.toLong(),
+                            "updatedAtMs" to stats.updatedAtMs,
+                            "updatedAt" to FieldValue.serverTimestamp()
+                        )
+                    ).await()
+                }
+                Result.success(stats)
+            } else {
+                val snap = db.collection(COLLECTION_APP_STATS).document(INSTALL_STATS_DOC_ID).get().await()
+                if (!snap.exists()) return@withContext Result.success(null)
+                Result.success(
+                    AppInstallStats(
+                        totalInstalls = (snap.getLong("totalInstalls") ?: 0L).toInt(),
+                        androidInstalls = (snap.getLong("androidInstalls") ?: 0L).toInt(),
+                        pwaInstalls = (snap.getLong("pwaInstalls") ?: 0L).toInt(),
+                        webInstalls = (snap.getLong("webInstalls") ?: 0L).toInt(),
+                        updatedAtMs = snap.getLong("updatedAtMs") ?: System.currentTimeMillis()
+                    )
+                )
+            }
+        } catch (e: Exception) {
+            if (e is CancellationException) throw e
+            Result.failure(e)
+        }
+    }
+
     companion object {
         const val COLLECTION_USERS = "users"
         const val COLLECTION_ASSIGNMENTS = "assignments"
@@ -1903,6 +2012,9 @@ class CloudSyncRepository(
         const val COLLECTION_ADMIN_CREDENTIALS = "admin_credentials"
         const val COLLECTION_ADMIN_AUTH_STATUS = "admin_auth_status"
         const val COLLECTION_ADMIN_ONE_TIME_CODES = "admin_one_time_codes"
+        const val COLLECTION_APP_INSTALLS = "app_installs"
+        const val COLLECTION_APP_STATS = "app_stats"
+        const val INSTALL_STATS_DOC_ID = "installs"
         const val LIVE_DOC_ID = "live"
         const val MAX_CLOUD_FILE_BYTES = 18L * 1024L * 1024L // 18 MB (48 chunks * 400KB raw <= 50 chunks & 600KB Base64 limit)
         const val CHUNK_RAW_BYTES = 400_000

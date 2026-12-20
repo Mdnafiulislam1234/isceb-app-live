@@ -149,6 +149,7 @@ fun MainAppContent(viewModel: SupplyChainViewModel) {
     val isTeacher by viewModel.isTeacher.collectAsStateWithLifecycle()
     val registeredAccounts by viewModel.registeredAccounts.collectAsStateWithLifecycle()
     val auditLogs by viewModel.auditLogs.collectAsStateWithLifecycle()
+    val appInstallStats by viewModel.appInstallStats.collectAsStateWithLifecycle()
 
     val currentScreen by viewModel.currentScreen.collectAsStateWithLifecycle()
     val currentTab by viewModel.currentTab.collectAsStateWithLifecycle()
@@ -615,7 +616,8 @@ fun MainAppContent(viewModel: SupplyChainViewModel) {
                                 onOpenNoticeBoard = { viewModel.navigateTo(Screen.NoticeBoard) },
                                 onOpenDiscussionBox = { viewModel.navigateTo(Screen.DiscussionBox) },
                                 onOpenAdminGovernance = handleOpenAdminGovernance,
-                                isPendingApproval = isUnapprovedStudentSession
+                                isPendingApproval = isUnapprovedStudentSession,
+                                appInstallStats = appInstallStats
                             )
                         }
                         NavTab.MODULES -> {

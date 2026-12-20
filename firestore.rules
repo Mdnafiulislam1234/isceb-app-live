@@ -904,5 +904,65 @@ service cloud.firestore {
                          )
                        );
     }
+
+    // Unique non-PII app installation heartbeats (Android APK & Web/PWA)
+    match /app_installs/{installId} {
+      allow get: if isSignedIn() && isValidId(installId) && (
+        existing().ownerUid == request.auth.uid || isAdmin()
+      );
+      allow list: if isAdmin();
+      allow create: if isSignedIn() &&
+                       isValidId(installId) &&
+                       incoming().installId == installId &&
+                       incoming().ownerUid == request.auth.uid &&
+                       incoming().keys().hasAll([
+                         'installId', 'ownerUid', 'platform', 'appVersion',
+                         'isStandalone', 'firstSeenMs', 'lastSeenMs', 'updatedAt'
+                       ]) &&
+                       incoming().keys().hasOnly([
+                         'installId', 'ownerUid', 'platform', 'appVersion',
+                         'isStandalone', 'firstSeenMs', 'lastSeenMs', 'updatedAt'
+                       ]) &&
+                       incoming().platform in ['ANDROID_APK', 'WEB_PWA', 'WEB_BROWSER'] &&
+                       incoming().appVersion is string && incoming().appVersion.size() >= 1 && incoming().appVersion.size() <= 64 &&
+                       incoming().isStandalone is bool &&
+                       incoming().firstSeenMs is int && incoming().firstSeenMs > 0 &&
+                       incoming().lastSeenMs is int && incoming().lastSeenMs >= incoming().firstSeenMs &&
+                       incoming().updatedAt == request.time;
+      allow update: if isSignedIn() &&
+                       isValidId(installId) &&
+                       existing().ownerUid == request.auth.uid &&
+                       incoming().ownerUid == existing().ownerUid &&
+                       incoming().installId == existing().installId &&
+                       incoming().firstSeenMs == existing().firstSeenMs &&
+                       incoming().keys().hasOnly([
+                         'installId', 'ownerUid', 'platform', 'appVersion',
+                         'isStandalone', 'firstSeenMs', 'lastSeenMs', 'updatedAt'
+                       ]) &&
+                       incoming().platform in ['ANDROID_APK', 'WEB_PWA', 'WEB_BROWSER'] &&
+                       incoming().appVersion is string && incoming().appVersion.size() >= 1 && incoming().appVersion.size() <= 64 &&
+                       incoming().isStandalone is bool &&
+                       incoming().lastSeenMs is int && incoming().lastSeenMs >= existing().lastSeenMs &&
+                       incoming().updatedAt == request.time;
+      allow delete: if false;
+    }
+
+    // Aggregate non-PII install totals summary (Admin writes; signed-in users can read)
+    match /app_stats/{statId} {
+      allow get: if isSignedIn() && statId == 'installs';
+      allow list, delete: if false;
+      allow create, update: if isAdmin() &&
+                               statId == 'installs' &&
+                               incoming().keys().hasOnly([
+                                 'totalInstalls', 'androidInstalls', 'pwaInstalls',
+                                 'webInstalls', 'updatedAtMs', 'updatedAt'
+                               ]) &&
+                               incoming().totalInstalls is int && incoming().totalInstalls >= 0 &&
+                               incoming().androidInstalls is int && incoming().androidInstalls >= 0 &&
+                               incoming().pwaInstalls is int && incoming().pwaInstalls >= 0 &&
+                               incoming().webInstalls is int && incoming().webInstalls >= 0 &&
+                               incoming().updatedAtMs is int && incoming().updatedAtMs > 0 &&
+                               incoming().updatedAt == request.time;
+    }
   }
 }

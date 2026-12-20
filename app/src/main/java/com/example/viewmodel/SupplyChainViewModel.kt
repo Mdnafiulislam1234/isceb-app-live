@@ -205,6 +205,9 @@ class SupplyChainViewModel(application: Application) : AndroidViewModel(applicat
     private val _cloudSyncError = MutableStateFlow<String?>(null)
     val cloudSyncError: StateFlow<String?> = _cloudSyncError.asStateFlow()
 
+    private val _appInstallStats = MutableStateFlow<CloudSyncRepository.AppInstallStats?>(null)
+    val appInstallStats: StateFlow<CloudSyncRepository.AppInstallStats?> = _appInstallStats.asStateFlow()
+
     private var cloudListenerJob: Job? = null
     private var staffListenerJob: Job? = null
     private var lastAutoResumeCheckMs: Long = System.currentTimeMillis()
@@ -403,10 +406,37 @@ class SupplyChainViewModel(application: Application) : AndroidViewModel(applicat
                     if (user != null) {
                         startAuthenticatedCloudListeners(user.uid)
                         syncAdminCredentialsFromCloud()
+                        recordAndRefreshAppInstalls(user.email)
                     }
                 }
             } catch (_: Exception) {
                 // Keep app running offline-first if FirebaseAuth is unavailable in tests
+            }
+        }
+    }
+
+    private fun getOrCreateAndroidInstallId(): String {
+        val prefs = getApplication<Application>().getSharedPreferences("isceb_install_meta", android.content.Context.MODE_PRIVATE)
+        val existing = prefs.getString("install_id", null)
+        if (!existing.isNullOrBlank()) return existing
+        val created = "apk_${java.util.UUID.randomUUID().toString().replace("-", "")}"
+        prefs.edit().putString("install_id", created).apply()
+        return created
+    }
+
+    private fun recordAndRefreshAppInstalls(userEmail: String?) {
+        val cloudRepo = cloudSyncRepository ?: return
+        val email = userEmail.orEmpty().lowercase()
+        val isPrivilegedAdmin = isAdminLoggedIn.value ||
+            email == "www.mdnafiulislam@gmail.com" ||
+            email == "amirul.islam@isceb.org"
+        viewModelScope.launch(Dispatchers.IO) {
+            val installId = getOrCreateAndroidInstallId()
+            val versionName = com.example.BuildConfig.VERSION_NAME
+            cloudRepo.recordAppInstall(installId, versionName)
+            val result = cloudRepo.fetchAppInstallStats(isPrivilegedAdmin)
+            result.getOrNull()?.let { stats ->
+                _appInstallStats.value = stats
             }
         }
     }

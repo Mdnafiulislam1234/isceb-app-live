@@ -138,6 +138,7 @@ fun HomeScreen(
     onOpenDiscussionBox: () -> Unit = {},
     onOpenAdminGovernance: () -> Unit = {},
     isPendingApproval: Boolean = false,
+    appInstallStats: com.example.data.CloudSyncRepository.AppInstallStats? = null,
     modifier: Modifier = Modifier
 ) {
     val visibleClasses = remember(classes, isAdmin) {
@@ -928,6 +929,53 @@ fun HomeScreen(
                 onContinueClick = { onClassClick(it) },
                 modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp)
             )
+        }
+
+        if (appInstallStats != null) {
+            item {
+                Card(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp, vertical = 2.dp),
+                    shape = RoundedCornerShape(14.dp),
+                    colors = CardDefaults.cardColors(containerColor = Color(0xFFF0F7FF)),
+                    border = androidx.compose.foundation.BorderStroke(1.dp, Color(0xFF9EC5EC))
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 14.dp, vertical = 10.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = "App Installs & Devices",
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = NavyPrimary
+                            )
+                            Text(
+                                text = "Android: ${appInstallStats.androidInstalls} • PWA: ${appInstallStats.pwaInstalls} • Web: ${appInstallStats.webInstalls}",
+                                fontSize = 10.5.sp,
+                                color = Color(0xFF475569)
+                            )
+                        }
+                        Surface(
+                            shape = RoundedCornerShape(999.dp),
+                            color = NavyPrimary
+                        ) {
+                            Text(
+                                text = "Total: ${appInstallStats.totalInstalls}",
+                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = GoldMetallic
+                            )
+                        }
+                    }
+                }
+            }
         }
 
         // Search & Filter

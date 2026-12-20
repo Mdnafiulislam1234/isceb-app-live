@@ -174,7 +174,7 @@ fun DeveloperProfileScreen(
                             modifier = Modifier
                                 .size(104.dp)
                                 .clip(CircleShape)
-                                .border(2.5.dp, GoldMetallic, CircleShape)
+                                .border(2.5.dp, com.example.ui.theme.DevRoyalTeal, CircleShape)
                                 .background(Color.White)
                                 .testTag("img_developer_profile_photo"),
                             contentAlignment = Alignment.Center

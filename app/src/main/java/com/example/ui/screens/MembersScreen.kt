@@ -97,8 +97,14 @@ import com.example.ui.theme.GoldDark
 import com.example.ui.theme.GoldMetallic
 import com.example.ui.theme.GoldSoft
 import com.example.ui.theme.NavyDark
+import com.example.ui.theme.DevRoyalTeal
+import com.example.ui.theme.DevRoyalTealBg
 import com.example.ui.theme.NavyPrimary
 import com.example.ui.theme.NavySecondary
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import java.io.File
 import java.util.UUID
 
@@ -338,7 +344,11 @@ fun MembersScreen(
                 BoxWithConstraints(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(horizontal = 16.dp)
+                        .padding(horizontal = 12.dp)
+                        .clip(RoundedCornerShape(18.dp))
+                        .border(1.5.dp, Color(0xFFD2E3F5), RoundedCornerShape(18.dp))
+                        .lightBlueBlocksBackdrop()
+                        .padding(12.dp)
                 ) {
                     val columns = when {
                         maxWidth >= 900.dp -> 3
@@ -456,10 +466,10 @@ fun DeveloperSummaryCard(
         modifier = modifier
             .clickable { onClick() }
             .testTag("card_developer_profile"),
-        colors = CardDefaults.cardColors(containerColor = Color.White),
+        colors = CardDefaults.cardColors(containerColor = DevRoyalTealBg),
         shape = RoundedCornerShape(14.dp),
         elevation = CardDefaults.cardElevation(defaultElevation = 3.dp),
-        border = androidx.compose.foundation.BorderStroke(1.dp, Color(0xFFD6E2F0))
+        border = androidx.compose.foundation.BorderStroke(1.8.dp, DevRoyalTeal)
     ) {
         Row(
             modifier = Modifier
@@ -471,13 +481,14 @@ fun DeveloperSummaryCard(
                 photoUri = developerProfile.photoUri,
                 builtInPhotoKey = "nafiul",
                 fullName = developerProfile.name,
-                size = 54.dp
+                size = 54.dp,
+                borderColor = DevRoyalTeal
             )
             Spacer(modifier = Modifier.width(12.dp))
             Column(modifier = Modifier.weight(1f)) {
                 Text(
                     text = developerProfile.designation.uppercase(),
-                    color = NavySecondary,
+                    color = DevRoyalTeal,
                     fontWeight = FontWeight.ExtraBold,
                     fontSize = 10.sp
                 )
@@ -526,14 +537,29 @@ private fun MemberDirectoryCard(
     onMoveDown: () -> Unit,
     modifier: Modifier = Modifier
 ) {
+    val isDeveloper = member.id == "member-developer-nafiul" || member.builtInPhotoKey == "nafiul"
+    val isFounder = member.id == "member-founder-amirul" || member.builtInPhotoKey == "amirul"
     Card(
         modifier = modifier
             .clickable { onClick() }
             .testTag("card_member_${member.id}"),
-        colors = CardDefaults.cardColors(containerColor = Color.White),
+        colors = CardDefaults.cardColors(
+            containerColor = when {
+                isDeveloper -> DevRoyalTealBg
+                isFounder -> Color(0xFFFFFDF7)
+                else -> Color.White
+            }
+        ),
         shape = RoundedCornerShape(14.dp),
-        elevation = CardDefaults.cardElevation(defaultElevation = 2.dp),
-        border = androidx.compose.foundation.BorderStroke(1.dp, Color(0xFFE2E8F0))
+        elevation = CardDefaults.cardElevation(defaultElevation = 4.dp),
+        border = androidx.compose.foundation.BorderStroke(
+            width = if (isDeveloper) 2.dp else 1.5.dp,
+            color = when {
+                isDeveloper -> DevRoyalTeal
+                isFounder -> GoldMetallic.copy(alpha = 0.72f)
+                else -> Color(0xFFC6D9EF)
+            }
+        )
     ) {
         Column(
             modifier = Modifier
@@ -549,7 +575,8 @@ private fun MemberDirectoryCard(
                     photoUrl = member.photoUrl,
                     builtInPhotoKey = member.builtInPhotoKey,
                     fullName = member.fullName,
-                    size = 56.dp
+                    size = 56.dp,
+                    borderColor = if (isDeveloper) DevRoyalTeal else GoldMetallic
                 )
                 Spacer(modifier = Modifier.width(12.dp))
                 Column(modifier = Modifier.weight(1f)) {
@@ -567,7 +594,7 @@ private fun MemberDirectoryCard(
                     if (member.designation.isNotBlank()) {
                         Text(
                             text = member.designation,
-                            color = GoldDark,
+                            color = if (isDeveloper) DevRoyalTeal else GoldDark,
                             fontWeight = FontWeight.SemiBold,
                             fontSize = 11.5.sp,
                             maxLines = 1,
@@ -770,7 +797,8 @@ fun MemberDetailScreen(
                         photoUrl = member.photoUrl,
                         builtInPhotoKey = member.builtInPhotoKey,
                         fullName = member.fullName,
-                        size = 104.dp
+                        size = 104.dp,
+                        borderColor = if (member.id == "member-developer-nafiul" || member.builtInPhotoKey == "nafiul") DevRoyalTeal else GoldMetallic
                     )
                     Spacer(modifier = Modifier.height(12.dp))
                     Text(
@@ -990,7 +1018,8 @@ fun MemberAvatarBox(
     fullName: String,
     size: Dp,
     modifier: Modifier = Modifier,
-    photoUrl: String = ""
+    photoUrl: String = "",
+    borderColor: Color = GoldMetallic
 ) {
     val localPhotoFile = photoUri
         .takeIf { it.isNotBlank() && !it.startsWith("http") && !it.startsWith("data:") && !it.startsWith("content:") }
@@ -1016,7 +1045,7 @@ fun MemberAvatarBox(
         modifier = modifier
             .size(size)
             .clip(CircleShape)
-            .border(1.8.dp, GoldMetallic, CircleShape)
+            .border(2.dp, borderColor, CircleShape)
             .background(NavyPrimary),
         contentAlignment = Alignment.Center
     ) {
@@ -1388,3 +1417,44 @@ fun AddEditMemberDialog(
         }
     )
 }
+
+private fun Modifier.lightBlueBlocksBackdrop(): Modifier = this.drawBehind {
+    val w = size.width
+    val h = size.height
+    if (w <= 0f || h <= 0f) return@drawBehind
+
+    // Soft ice-blue base backdrop
+    drawRect(color = Color(0xFFEDF4FC))
+
+    // Small rounded-square repeating light-blue mosaic blocks
+    val blockSize = 20.dp.toPx()
+    val gap = 6.dp.toPx()
+    val step = blockSize + gap
+    val corner = CornerRadius(4.dp.toPx(), 4.dp.toPx())
+    val palette = listOf(
+        Color(0xFFDCEAF9),
+        Color(0xFFE4F0FB),
+        Color(0xFFD7E6F7)
+    )
+
+    var row = 0
+    var y = gap / 2f
+    while (y < h) {
+        var col = 0
+        var x = gap / 2f
+        while (x < w) {
+            val shade = palette[(row * 2 + col) % palette.size]
+            drawRoundRect(
+                color = shade,
+                topLeft = Offset(x, y),
+                size = Size(blockSize, blockSize),
+                cornerRadius = corner
+            )
+            x += step
+            col++
+        }
+        y += step
+        row++
+    }
+}
+

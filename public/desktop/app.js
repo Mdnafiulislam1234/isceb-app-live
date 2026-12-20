@@ -2892,7 +2892,7 @@ function renderDashboard() {
             <img src="./admin-nafiul.webp" alt="Md. Nafiul Islam Nahin" class="portrait-avatar" style="width: 52px; height: 52px; object-fit: cover; object-position: center 20%; border: 2.5px solid var(--dev-royal);" />
             <div style="min-width: 0; flex: 1;">
               <div style="font-weight: 800; color: var(--navy); font-size: 13.5px;">${escapeHtml(state.developerProfile.name)}</div>
-              <div style="font-size: 12px; color: var(--dev-royal); font-weight: 700;">${escapeHtml(state.developerProfile.designation)}</div>
+            <div style="font-size: 12px;" class="dev-accent-text">${escapeHtml(state.developerProfile.designation)}</div>
               <div style="font-size: 11px; color: var(--muted); line-height: 1.35;">${escapeHtml(state.developerProfile.headline || state.developerProfile.contactEmail)}</div>
             </div>
           </div>
@@ -4433,7 +4433,7 @@ function renderLearning() {
   return `
     ${renderPendingApprovalBanner("learning & certificates")}
     <div class="two-col-grid no-print">
-      <div class="card">
+      <div class="card cert-watermark-card">
         <div class="flex-header-between" style="margin-bottom: 10px;">
           <h3 style="margin: 0; color: var(--navy);">Certificate Eligibility Dashboard</h3>
           <span class="badge ${cert ? "badge-ok" : stats.certEligible ? "badge-gold" : "badge-warn"}" id="learningCertStatusBadge">${cert ? "Issued" : stats.certEligible ? "Eligible" : "Locked"}</span>
@@ -4492,7 +4492,7 @@ function renderLearning() {
         </div>
       </div>
 
-      <div class="card">
+      <div class="card cert-watermark-card">
         <h3 style="margin: 0 0 10px; color: var(--navy);">Verify Certificate Serial</h3>
         <p style="margin: 0 0 10px; font-size: 13px; color: var(--muted);">Enter an ISCEB Certificate ID to validate authenticity locally.</p>
         <div style="display: flex; gap: 8px; align-items: center;">
@@ -4569,8 +4569,9 @@ function getMemberPhotoSrc(member) {
 
 function renderMemberAvatarHtml(member, sizePx = 68) {
   const src = getMemberPhotoSrc(member);
+  const ringColor = member?.id === "member-developer-nafiul" || member?.builtInPhotoKey === "nafiul" ? "var(--dev-royal)" : "var(--gold)";
   if (src) {
-    return `<img src="${escapeHtml(src)}" alt="${escapeHtml(member.fullName)}" class="portrait-avatar" style="width: ${sizePx}px; height: ${sizePx}px; flex-shrink: 0; object-fit: cover; object-position: center 20%; border: 2.5px solid var(--gold); background: var(--navy);" />`;
+    return `<img src="${escapeHtml(src)}" alt="${escapeHtml(member.fullName)}" class="portrait-avatar" style="width: ${sizePx}px; height: ${sizePx}px; flex-shrink: 0; object-fit: cover; object-position: center 20%; border: 2.5px solid ${ringColor}; background: var(--navy);" />`;
   }
   const initials = String(member?.fullName || "IM")
     .split(" ")
@@ -4675,39 +4676,48 @@ function renderDirectory() {
       </div>
     </div>
 
-    <div class="two-col-grid" style="gap: 14px;">
-      ${sortedMembers
-        .map(
-          (m) => `
-        <div class="card" style="margin-bottom: 0; display: flex; flex-direction: column; justify-content: space-between; border: 1px solid #E2E8F0; transition: box-shadow .15s ease;">
-          <div>
-            <div style="display: flex; gap: 14px; align-items: center; margin-bottom: 10px;">
-              ${renderMemberAvatarHtml(m, 72)}
-              <div style="min-width: 0; flex: 1;">
-                ${m.designation ? `<div style="display: flex; align-items: center; gap: 6px; flex-wrap: wrap; margin-bottom: 4px;"><span class="badge badge-gold">${escapeHtml(m.designation)}</span></div>` : ""}
-                <h4 style="margin: 2px 0; color: var(--navy); font-size: 16px; line-height: 1.25;">${escapeHtml(m.fullName)}</h4>
-                <div style="font-size: 12px; font-weight: 700; color: var(--gold-dark); margin-top: 2px;">${escapeHtml(m.roleInIsceb || m.currentOrganization || "")}</div>
+    <div class="members-blue-block-grid">
+      <div class="two-col-grid" style="gap: 14px;">
+        ${sortedMembers
+          .map((m) => {
+            const isDev = m.id === "member-developer-nafiul" || m.builtInPhotoKey === "nafiul";
+            const isFounder = m.id === "member-founder-amirul" || m.builtInPhotoKey === "amirul";
+            const cardClass = isDev
+              ? "card member-directory-card is-developer"
+              : isFounder
+                ? "card member-directory-card is-founder"
+                : "card member-directory-card";
+            return `
+          <div class="${cardClass}">
+            <div>
+              <div style="display: flex; gap: 14px; align-items: center; margin-bottom: 10px;">
+                ${renderMemberAvatarHtml(m, 72)}
+                <div style="min-width: 0; flex: 1;">
+                  ${m.designation ? `<div style="display: flex; align-items: center; gap: 6px; flex-wrap: wrap; margin-bottom: 4px;"><span class="badge ${isDev ? "" : "badge-gold"}" ${isDev ? 'style="background: var(--dev-royal-bg); color: var(--navy); border: 1px solid var(--dev-royal);"' : ""}>${escapeHtml(m.designation)}</span></div>` : ""}
+                  <h4 style="margin: 2px 0; color: var(--navy); font-size: 16px; line-height: 1.25;">${escapeHtml(m.fullName)}</h4>
+                  <div class="${isDev ? "dev-accent-text" : ""}" style="${isDev ? "font-size: 12px; margin-top: 2px;" : "font-size: 12px; font-weight: 700; color: var(--gold-dark); margin-top: 2px;"}">${escapeHtml(m.roleInIsceb || m.currentOrganization || "")}</div>
+                </div>
               </div>
+              ${m.professionalIdentity ? `<div style="font-size: 12.5px; font-weight: 600; color: #1E293B; margin-bottom: 6px;">${escapeHtml(m.professionalIdentity)}</div>` : ""}
+              <p style="margin: 0 0 10px; font-size: 12.5px; color: #475569; line-height: 1.48; display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden;">${escapeHtml(m.biography || "")}</p>
             </div>
-            ${m.professionalIdentity ? `<div style="font-size: 12.5px; font-weight: 600; color: #1E293B; margin-bottom: 6px;">${escapeHtml(m.professionalIdentity)}</div>` : ""}
-            <p style="margin: 0 0 10px; font-size: 12.5px; color: #475569; line-height: 1.48; display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden;">${escapeHtml(m.biography || "")}</p>
+            <div style="display: flex; justify-content: space-between; align-items: center; gap: 8px; flex-wrap: wrap; padding-top: 10px; border-top: 1px solid #E6EEF8;">
+              <button type="button" class="btn btn-primary btn-sm" data-action="view-member" data-member-id="${escapeHtml(m.id)}">View Full Profile →</button>
+              ${
+                isAdminUser()
+                  ? `<div style="display: flex; gap: 6px; flex-wrap: wrap;">
+                      <button type="button" class="btn btn-outline btn-sm" data-action="edit-member" data-member-id="${escapeHtml(m.id)}">Edit</button>
+                      <button type="button" class="btn btn-outline btn-sm" data-action="move-member-up" data-member-id="${escapeHtml(m.id)}">Up</button>
+                      ${m.id !== "member-founder-amirul" ? `<button type="button" class="btn btn-danger btn-sm" data-action="delete-member" data-member-id="${escapeHtml(m.id)}">Remove</button>` : ""}
+                    </div>`
+                  : `<span style="font-size: 11px; color: var(--muted);">${escapeHtml(m.currentOrganization || "")}</span>`
+              }
+            </div>
           </div>
-          <div style="display: flex; justify-content: space-between; align-items: center; gap: 8px; flex-wrap: wrap; padding-top: 10px; border-top: 1px solid #F1F5F9;">
-            <button type="button" class="btn btn-primary btn-sm" data-action="view-member" data-member-id="${escapeHtml(m.id)}">View Full Profile →</button>
-            ${
-              isAdminUser()
-                ? `<div style="display: flex; gap: 6px; flex-wrap: wrap;">
-                    <button type="button" class="btn btn-outline btn-sm" data-action="edit-member" data-member-id="${escapeHtml(m.id)}">Edit</button>
-                    <button type="button" class="btn btn-outline btn-sm" data-action="move-member-up" data-member-id="${escapeHtml(m.id)}">Up</button>
-                    ${m.id !== "member-founder-amirul" ? `<button type="button" class="btn btn-danger btn-sm" data-action="delete-member" data-member-id="${escapeHtml(m.id)}">Remove</button>` : ""}
-                  </div>`
-                : `<span style="font-size: 11px; color: var(--muted);">${escapeHtml(m.currentOrganization || "")}</span>`
-            }
-          </div>
-        </div>
-      `
-        )
-        .join("")}
+        `;
+          })
+          .join("")}
+      </div>
     </div>
   `;
 }
@@ -5830,7 +5840,7 @@ function renderAdmin() {
                     <img src="${photo}" alt="${escapeHtml(adm.fullName)}" class="portrait-avatar" style="width: 56px; height: 56px; border: 2.5px solid ${idx === 0 ? "var(--gold)" : "var(--dev-royal)"};" />
                     <div style="flex: 1;">
                       <div style="font-weight: 800; color: var(--navy); font-size: 14px;">${idx + 1}. ${escapeHtml(adm.fullName)}</div>
-                      <div style="font-size: 12px; font-weight: 700; color: ${idx === 0 ? "var(--gold-dark)" : "var(--dev-royal)"};">${escapeHtml(adm.designation)}</div>
+                      <div style="font-size: 12px; ${idx === 0 ? "font-weight: 700; color: var(--gold-dark);" : ""}" class="${idx === 0 ? "" : "dev-accent-text"}">${escapeHtml(adm.designation)}</div>
                       <div style="font-size: 11.5px; color: var(--muted);">${escapeHtml(adm.subRole)}</div>
                       <div style="font-size: 11px; font-weight: 700; color: var(--navy); margin-top: 2px;">Registered SMS: ${escapeHtml(maskedHint)}</div>
                     </div>
@@ -6010,7 +6020,7 @@ function renderAdmin() {
           <img src="./admin-nafiul.webp" alt="Md. Nafiul Islam Nahin" class="portrait-avatar" style="width: 56px; height: 56px; border: 2.5px solid var(--dev-royal);" />
           <div>
             <div style="font-weight: 800; color: var(--navy); font-size: 14px;">2. ${escapeHtml(state.developerProfile.name)}</div>
-            <div style="font-size: 12px; font-weight: 700; color: var(--dev-royal);">${escapeHtml(state.developerProfile.designation)}</div>
+            <div style="font-size: 12px;" class="dev-accent-text">${escapeHtml(state.developerProfile.designation)}</div>
             <div style="font-size: 11.5px; color: var(--muted);">${escapeHtml(state.developerProfile.contactEmail)}</div>
           </div>
         </div>

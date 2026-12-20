@@ -46,7 +46,15 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.PathEffect
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
@@ -270,16 +278,20 @@ fun MyLearningScreen(
                 modifier = Modifier
                     .fillMaxWidth()
                     .padding(horizontal = 16.dp),
-                colors = CardDefaults.cardColors(
-                    containerColor = if (eligibility.isEligible) Color(0xFFFFFBEB) else Color.White
-                ),
+                colors = CardDefaults.cardColors(containerColor = Color.Transparent),
                 shape = RoundedCornerShape(14.dp),
+                elevation = CardDefaults.cardElevation(defaultElevation = 3.dp),
                 border = androidx.compose.foundation.BorderStroke(
-                    1.dp,
-                    if (eligibility.isEligible) GoldMetallic else Color(0xFFE2E8F0)
+                    1.25.dp,
+                    GoldMetallic.copy(alpha = if (eligibility.isEligible) 0.9f else 0.55f)
                 )
             ) {
-                Column(modifier = Modifier.padding(16.dp)) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .certificateWatermarkBackground()
+                        .padding(16.dp)
+                ) {
                     FlowRow(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.SpaceBetween,
@@ -532,10 +544,18 @@ fun MyLearningScreen(
                 item {
                     Card(
                         modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp),
-                        colors = CardDefaults.cardColors(containerColor = Color(0xFFFFFBEB)),
-                        border = androidx.compose.foundation.BorderStroke(1.dp, GoldMetallic)
+                        colors = CardDefaults.cardColors(containerColor = Color.Transparent),
+                        shape = RoundedCornerShape(14.dp),
+                        elevation = CardDefaults.cardElevation(defaultElevation = 2.dp),
+                        border = androidx.compose.foundation.BorderStroke(1.2.dp, GoldMetallic.copy(alpha = 0.65f))
                     ) {
-                        Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .certificateWatermarkBackground()
+                                .padding(14.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
                             Text(
                                 text = "Demo Executive PGD Certificate",
                                 fontWeight = FontWeight.Bold,
@@ -574,9 +594,17 @@ fun MyLearningScreen(
                 item {
                     Card(
                         modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp),
-                        colors = CardDefaults.cardColors(containerColor = Color.White)
+                        colors = CardDefaults.cardColors(containerColor = Color.Transparent),
+                        shape = RoundedCornerShape(14.dp),
+                        border = androidx.compose.foundation.BorderStroke(1.2.dp, GoldMetallic.copy(alpha = 0.45f))
                     ) {
-                        Column(modifier = Modifier.fillMaxWidth().padding(24.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .certificateWatermarkBackground()
+                                .padding(24.dp),
+                            horizontalAlignment = Alignment.CenterHorizontally
+                        ) {
                             Image(
                                 painter = painterResource(id = R.drawable.img_isceb_logo),
                                 contentDescription = "ISCEB - Connect. learn. Achieve.",
@@ -682,3 +710,133 @@ fun MyLearningScreen(
         }
     }
 }
+
+private fun Modifier.certificateWatermarkBackground(): Modifier = this.drawBehind {
+    val w = size.width
+    val h = size.height
+    if (w <= 0f || h <= 0f) return@drawBehind
+
+    // 1. Soft ivory -> warm champagne -> delicate blush parchment base
+    drawRect(
+        brush = Brush.linearGradient(
+            colors = listOf(
+                Color(0xFFFFFDF8),
+                Color(0xFFFDF5E6),
+                Color(0xFFFCF1EC)
+            ),
+            start = Offset.Zero,
+            end = Offset(w, h)
+        )
+    )
+
+    // 2. Subtle diamond lattice watermark across card background
+    val step = 28.dp.toPx()
+    val latticeColor = Color(0xFFD4AF37).copy(alpha = 0.06f)
+    val latticeStroke = Stroke(width = 0.75.dp.toPx())
+    val latticePath = Path()
+    var y = -step
+    while (y < h + step) {
+        var x = -step
+        while (x < w + step) {
+            latticePath.moveTo(x + step / 2f, y)
+            latticePath.lineTo(x + step, y + step / 2f)
+            latticePath.lineTo(x + step / 2f, y + step)
+            latticePath.lineTo(x, y + step / 2f)
+            latticePath.close()
+            x += step
+        }
+        y += step
+    }
+    drawPath(path = latticePath, color = latticeColor, style = latticeStroke)
+
+    // 3. Soft guilloché rosette seal watermark anchored on the right side
+    val sealCenter = Offset(x = w - 34.dp.toPx(), y = h * 0.42f)
+    val outerRadius = minOf(w, h).coerceAtLeast(120.dp.toPx()) * 0.42f
+    drawCircle(
+        color = Color(0xFFD4AF37).copy(alpha = 0.09f),
+        radius = outerRadius,
+        center = sealCenter,
+        style = Stroke(
+            width = 1.4.dp.toPx(),
+            pathEffect = PathEffect.dashPathEffect(floatArrayOf(6.dp.toPx(), 4.dp.toPx()), 0f)
+        )
+    )
+    drawCircle(
+        color = Color(0xFFC59B27).copy(alpha = 0.08f),
+        radius = outerRadius * 0.80f,
+        center = sealCenter,
+        style = Stroke(width = 1.1.dp.toPx())
+    )
+    drawCircle(
+        color = Color(0xFFF5CEC7).copy(alpha = 0.24f),
+        radius = outerRadius * 0.62f,
+        center = sealCenter
+    )
+    drawCircle(
+        color = Color(0xFFD4AF37).copy(alpha = 0.11f),
+        radius = outerRadius * 0.56f,
+        center = sealCenter,
+        style = Stroke(width = 0.9.dp.toPx())
+    )
+    drawCircle(
+        color = Color(0xFFD4AF37).copy(alpha = 0.10f),
+        radius = outerRadius * 0.34f,
+        center = sealCenter,
+        style = Stroke(width = 0.9.dp.toPx())
+    )
+    // Delicate petal rays inside rosette
+    val rays = 16
+    for (i in 0 until rays) {
+        val angle = (i * 2.0 * kotlin.math.PI / rays).toFloat()
+        val cos = kotlin.math.cos(angle)
+        val sin = kotlin.math.sin(angle)
+        drawLine(
+            color = Color(0xFFD4AF37).copy(alpha = 0.08f),
+            start = Offset(
+                sealCenter.x + cos * (outerRadius * 0.36f),
+                sealCenter.y + sin * (outerRadius * 0.36f)
+            ),
+            end = Offset(
+                sealCenter.x + cos * (outerRadius * 0.78f),
+                sealCenter.y + sin * (outerRadius * 0.78f)
+            ),
+            strokeWidth = 0.8.dp.toPx()
+        )
+    }
+
+    // 4. Inner double-line certificate gold frame + corner filigree ticks
+    val outerPad = 6.dp.toPx()
+    val innerPad = 10.dp.toPx()
+    if (w > innerPad * 2 && h > innerPad * 2) {
+        drawRoundRect(
+            color = Color(0xFFD4AF37).copy(alpha = 0.28f),
+            topLeft = Offset(outerPad, outerPad),
+            size = Size(w - outerPad * 2, h - outerPad * 2),
+            cornerRadius = CornerRadius(10.dp.toPx(), 10.dp.toPx()),
+            style = Stroke(width = 1.dp.toPx())
+        )
+        drawRoundRect(
+            color = Color(0xFFD4AF37).copy(alpha = 0.16f),
+            topLeft = Offset(innerPad, innerPad),
+            size = Size(w - innerPad * 2, h - innerPad * 2),
+            cornerRadius = CornerRadius(7.dp.toPx(), 7.dp.toPx()),
+            style = Stroke(width = 0.8.dp.toPx())
+        )
+        val tick = 10.dp.toPx()
+        val tickColor = Color(0xFFB88B1E).copy(alpha = 0.34f)
+        val tickW = 1.4.dp.toPx()
+        // Top-left
+        drawLine(tickColor, Offset(innerPad, innerPad), Offset(innerPad + tick, innerPad), tickW)
+        drawLine(tickColor, Offset(innerPad, innerPad), Offset(innerPad, innerPad + tick), tickW)
+        // Top-right
+        drawLine(tickColor, Offset(w - innerPad, innerPad), Offset(w - innerPad - tick, innerPad), tickW)
+        drawLine(tickColor, Offset(w - innerPad, innerPad), Offset(w - innerPad, innerPad + tick), tickW)
+        // Bottom-left
+        drawLine(tickColor, Offset(innerPad, h - innerPad), Offset(innerPad + tick, h - innerPad), tickW)
+        drawLine(tickColor, Offset(innerPad, h - innerPad), Offset(innerPad, h - innerPad - tick), tickW)
+        // Bottom-right
+        drawLine(tickColor, Offset(w - innerPad, h - innerPad), Offset(w - innerPad - tick, h - innerPad), tickW)
+        drawLine(tickColor, Offset(w - innerPad, h - innerPad), Offset(w - innerPad, h - innerPad - tick), tickW)
+    }
+}
+

@@ -1824,6 +1824,69 @@ class CloudSyncRepository(
         }
     }
 
+    suspend fun pushAdminOneTimeCode(payload: com.example.auth.AdminOneTimeCodePayload): Result<Unit> {
+        return try {
+            requireUserId()
+            val safeId = sanitizeFirestoreId(payload.targetAdminId)
+            val data = mapOf(
+                "targetAdminId" to safeId,
+                "saltHex" to payload.saltHex,
+                "hashHex" to payload.hashHex,
+                "used" to false,
+                "usedAtMs" to 0L,
+                "issuedAtMs" to payload.issuedAtMs.coerceAtLeast(1L),
+                "expiresAtMs" to payload.expiresAtMs.coerceAtLeast(payload.issuedAtMs + 60_000L),
+                "updatedAt" to FieldValue.serverTimestamp()
+            )
+            db.collection(COLLECTION_ADMIN_ONE_TIME_CODES).document(safeId).set(data).await()
+            Result.success(Unit)
+        } catch (e: Exception) {
+            if (e is CancellationException) throw e
+            Result.failure(e)
+        }
+    }
+
+    suspend fun fetchAdminOneTimeCode(targetAdminId: String): Result<com.example.auth.AdminOneTimeCodePayload?> {
+        return try {
+            requireUserId()
+            val safeId = sanitizeFirestoreId(targetAdminId)
+            val snap = db.collection(COLLECTION_ADMIN_ONE_TIME_CODES).document(safeId).get().await()
+            if (!snap.exists()) return Result.success(null)
+            Result.success(
+                com.example.auth.AdminOneTimeCodePayload(
+                    targetAdminId = snap.getString("targetAdminId") ?: safeId,
+                    saltHex = snap.getString("saltHex").orEmpty(),
+                    hashHex = snap.getString("hashHex").orEmpty(),
+                    used = snap.getBoolean("used") == true,
+                    usedAtMs = snap.getLong("usedAtMs") ?: 0L,
+                    issuedAtMs = snap.getLong("issuedAtMs") ?: 0L,
+                    expiresAtMs = snap.getLong("expiresAtMs") ?: 0L
+                )
+            )
+        } catch (e: Exception) {
+            if (e is CancellationException) throw e
+            Result.failure(e)
+        }
+    }
+
+    suspend fun markAdminOneTimeCodeUsed(targetAdminId: String): Result<Unit> {
+        return try {
+            requireUserId()
+            val safeId = sanitizeFirestoreId(targetAdminId)
+            db.collection(COLLECTION_ADMIN_ONE_TIME_CODES).document(safeId).update(
+                mapOf(
+                    "used" to true,
+                    "usedAtMs" to System.currentTimeMillis(),
+                    "updatedAt" to FieldValue.serverTimestamp()
+                )
+            ).await()
+            Result.success(Unit)
+        } catch (e: Exception) {
+            if (e is CancellationException) throw e
+            Result.failure(e)
+        }
+    }
+
     companion object {
         const val COLLECTION_USERS = "users"
         const val COLLECTION_ASSIGNMENTS = "assignments"
@@ -1839,6 +1902,7 @@ class CloudSyncRepository(
         const val COLLECTION_REPLIES = "replies"
         const val COLLECTION_ADMIN_CREDENTIALS = "admin_credentials"
         const val COLLECTION_ADMIN_AUTH_STATUS = "admin_auth_status"
+        const val COLLECTION_ADMIN_ONE_TIME_CODES = "admin_one_time_codes"
         const val LIVE_DOC_ID = "live"
         const val MAX_CLOUD_FILE_BYTES = 18L * 1024L * 1024L // 18 MB (48 chunks * 400KB raw <= 50 chunks & 600KB Base64 limit)
         const val CHUNK_RAW_BYTES = 400_000

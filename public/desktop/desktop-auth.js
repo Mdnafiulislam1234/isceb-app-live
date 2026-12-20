@@ -528,23 +528,87 @@ export function createDesktopAdminAuthStore({ storage = globalThis.localStorage,
     return { ok: false, error: `Incorrect password. ${MAX_FAILED_ATTEMPTS - rec.failedAttempts} attempt(s) remaining.` };
   }
 
-  async function generateSecondAdminInvite(targetAdminId) {
+  async function generateSecondAdminInvite(targetAdminId, options = {}) {
     const activeAdminId = await getValidatedSessionAdminId();
     if (!activeAdminId) return { ok: false, error: "Active verified admin session required." };
     if (!ORDERED_ADMIN_IDS.includes(targetAdminId) || targetAdminId === activeAdminId) {
       return { ok: false, error: "Select the co-admin account." };
     }
-    if (isAdminConfigured(targetAdminId)) {
+    const allowReset = Boolean(options?.allowReset);
+    if (!allowReset && isAdminConfigured(targetAdminId)) {
       return { ok: false, error: `${adminDisplayName(targetAdminId)} already has a password configured.` };
     }
     const store = readStore();
     const rec = ensureAdminRecord(store, targetAdminId);
     const token = randomHumanToken(12);
-    rec.inviteSaltHex = randomHex(16);
-    rec.inviteHashHex = await pbkdf2Hex(token, rec.inviteSaltHex);
-    rec.inviteExpiresAt = nowFn() + INVITE_TTL_MS;
+    const issuedAtMs = nowFn();
+    const expiresAtMs = issuedAtMs + INVITE_TTL_MS;
+    const saltHex = randomHex(16);
+    const hashHex = await pbkdf2Hex(token, saltHex);
+    rec.inviteSaltHex = saltHex;
+    rec.inviteHashHex = hashHex;
+    rec.inviteExpiresAt = expiresAtMs;
+    rec.inviteIssuedAt = issuedAtMs;
     writeStore(store);
-    return { ok: true, targetAdminId, targetAdminName: adminDisplayName(targetAdminId), setupToken: token };
+    return {
+      ok: true,
+      targetAdminId,
+      targetAdminName: adminDisplayName(targetAdminId),
+      setupToken: token,
+      cloudPayload: {
+        targetAdminId,
+        saltHex,
+        hashHex,
+        used: false,
+        usedAtMs: 0,
+        issuedAtMs,
+        expiresAtMs
+      }
+    };
+  }
+
+  function importCloudOneTimeCode(doc) {
+    if (!doc || !ORDERED_ADMIN_IDS.includes(doc.targetAdminId)) return false;
+    const store = readStore();
+    const rec = ensureAdminRecord(store, doc.targetAdminId);
+    if (doc.used === true || Number(doc.expiresAtMs || 0) <= nowFn()) {
+      rec.inviteSaltHex = "";
+      rec.inviteHashHex = "";
+      rec.inviteExpiresAt = 0;
+      rec.inviteIssuedAt = 0;
+      writeStore(store);
+      return false;
+    }
+    if (!doc.saltHex || doc.saltHex.length < 16 || !doc.hashHex || doc.hashHex.length < 32) return false;
+    rec.inviteSaltHex = doc.saltHex;
+    rec.inviteHashHex = doc.hashHex;
+    rec.inviteExpiresAt = Number(doc.expiresAtMs || 0);
+    rec.inviteIssuedAt = Number(doc.issuedAtMs || 0);
+    writeStore(store);
+    return true;
+  }
+
+  async function verifyDeveloperOneTimeCode(targetAdminId, candidateCode) {
+    if (!ORDERED_ADMIN_IDS.includes(targetAdminId)) {
+      return { ok: false, error: "Invalid administrator account." };
+    }
+    const clean = String(candidateCode || "").trim().toUpperCase().replace(/\s+/g, "");
+    if (!clean) {
+      return { ok: false, error: "Enter the One-Time Code provided by Developer." };
+    }
+    const store = readStore();
+    const rec = ensureAdminRecord(store, targetAdminId);
+    if (!rec.inviteSaltHex || !rec.inviteHashHex || Number(rec.inviteExpiresAt || 0) <= nowFn()) {
+      return {
+        ok: false,
+        error: "No active One-Time Code found (or code expired). Ask Developer (Md. Nafiul Islam Nahin) to generate a new code and ensure Google Cloud Sync is connected."
+      };
+    }
+    const computed = await pbkdf2Hex(clean, rec.inviteSaltHex);
+    if (!constantTimeEqualHex(computed, rec.inviteHashHex)) {
+      return { ok: false, error: "Incorrect One-Time Code. Check the exact code shared by Developer." };
+    }
+    return { ok: true, targetAdminId, message: "One-Time Code verified! Set your new private password below." };
   }
 
   async function changeOwnPassword(adminId, currentPassword, newPassword, confirmPassword) {
@@ -584,10 +648,11 @@ export function createDesktopAdminAuthStore({ storage = globalThis.localStorage,
     recoveryCode,
     newPassword,
     confirmPassword,
-    verifiedPhoneNumber = ""
+    verifiedPhoneNumber = "",
+    developerOneTimeCodeVerified = false
   ) {
-    if (!isAdminConfigured(adminId) && getCloudClaimedStatus(adminId) !== true) {
-      return { ok: false, error: "Verify with your official Google account or SMS OTP first." };
+    if (!isAdminConfigured(adminId) && getCloudClaimedStatus(adminId) !== true && !developerOneTimeCodeVerified) {
+      return { ok: false, error: "Verify with your official Google account or Developer One-Time Code first." };
     }
     const store = readStore();
     const rec = ensureAdminRecord(store, adminId);
@@ -604,14 +669,26 @@ export function createDesktopAdminAuthStore({ storage = globalThis.localStorage,
 
     const googleOk = Boolean(verifiedGoogleEmail && expectedEmail && verifiedGoogleEmail.trim().toLowerCase() === expectedEmail.toLowerCase());
     let recoveryOk = false;
-    if (recoveryCode && rec.recoverySaltHex && rec.recoveryHashHex) {
-      const compRec = await pbkdf2Hex(recoveryCode.trim(), rec.recoverySaltHex);
+    let inviteUsed = false;
+    const cleanCode = String(recoveryCode || "").trim().toUpperCase().replace(/\s+/g, "");
+    if (cleanCode && rec.recoverySaltHex && rec.recoveryHashHex) {
+      const compRec = await pbkdf2Hex(cleanCode, rec.recoverySaltHex);
       recoveryOk = constantTimeEqualHex(compRec, rec.recoveryHashHex);
     }
-    if (!phoneOk && !googleOk && !recoveryOk) {
+    if (!recoveryOk && cleanCode && rec.inviteSaltHex && rec.inviteHashHex && Number(rec.inviteExpiresAt || 0) > nowFn()) {
+      const compInvite = await pbkdf2Hex(cleanCode, rec.inviteSaltHex);
+      if (constantTimeEqualHex(compInvite, rec.inviteHashHex)) {
+        recoveryOk = true;
+        inviteUsed = true;
+      }
+    }
+    if (developerOneTimeCodeVerified) {
+      inviteUsed = true;
+    }
+    if (!phoneOk && !googleOk && !recoveryOk && !developerOneTimeCodeVerified) {
       return {
         ok: false,
-        error: `Verification required: verify SMS OTP on ${officialAdminPhoneDisplay(adminId)}, sign in with Google (${expectedEmail}), or enter your one-time recovery key.`
+        error: `Verification required: sign in with Google (${expectedEmail}) or enter a valid One-Time Code from Developer (Md. Nafiul Islam Nahin).`
       };
     }
     if (newPassword !== confirmPassword) {
@@ -629,8 +706,21 @@ export function createDesktopAdminAuthStore({ storage = globalThis.localStorage,
     rec.updatedAtMs = nowFn();
     rec.failedAttempts = 0;
     rec.lockoutUntil = 0;
+    if (inviteUsed) {
+      rec.inviteSaltHex = "";
+      rec.inviteHashHex = "";
+      rec.inviteExpiresAt = 0;
+      rec.inviteIssuedAt = 0;
+    }
     await issueSession(store, adminId);
-    return { ok: true, adminId, fullName: adminDisplayName(adminId), recoveryCode: rotatedRecovery, message: "Password reset complete." };
+    return {
+      ok: true,
+      adminId,
+      fullName: adminDisplayName(adminId),
+      recoveryCode: rotatedRecovery,
+      consumedOneTimeCode: inviteUsed,
+      message: "Password set & verified! You can now sign in with your new private password."
+    };
   }
 
   return {
@@ -642,6 +732,8 @@ export function createDesktopAdminAuthStore({ storage = globalThis.localStorage,
     getCredentialVersion,
     exportCloudCredentialPayload,
     importCloudCredentials,
+    importCloudOneTimeCode,
+    verifyDeveloperOneTimeCode,
     getSummaries,
     getValidatedSessionAdminId,
     clearSession,

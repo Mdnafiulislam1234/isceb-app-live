@@ -2108,6 +2108,70 @@ async function pushAdminCloudCredentialToFirestore(payload) {
   }
 }
 
+async function pushAdminOneTimeCodeToFirestore(cloudPayload) {
+  if (!cloudPayload || !cloudPayload.targetAdminId) return false;
+  const fb = await initFirebaseSdk();
+  if (!fb || !cloudUser) return false;
+  try {
+    const { doc, setDoc, serverTimestamp } = fb.fsMod;
+    await setDoc(doc(fb.db, "admin_one_time_codes", cloudPayload.targetAdminId), {
+      targetAdminId: cloudPayload.targetAdminId,
+      saltHex: cloudPayload.saltHex,
+      hashHex: cloudPayload.hashHex,
+      used: false,
+      usedAtMs: 0,
+      issuedAtMs: Number(cloudPayload.issuedAtMs || Date.now()),
+      expiresAtMs: Number(cloudPayload.expiresAtMs || Date.now() + 86400000),
+      updatedAt: serverTimestamp()
+    });
+    return true;
+  } catch (err) {
+    console.warn("Could not sync Developer One-Time Code to Firestore:", err?.message || err);
+    return false;
+  }
+}
+
+async function syncAdminOneTimeCodeFromCloud(targetAdminId) {
+  if (!targetAdminId) return false;
+  const fb = await initFirebaseSdk();
+  if (!fb || !cloudUser) return false;
+  try {
+    const { doc, getDoc } = fb.fsMod;
+    const snap = await getDoc(doc(fb.db, "admin_one_time_codes", targetAdminId));
+    if (!snap.exists()) return false;
+    const d = snap.data();
+    return desktopAdminAuth.importCloudOneTimeCode({
+      targetAdminId: d.targetAdminId || targetAdminId,
+      saltHex: d.saltHex || "",
+      hashHex: d.hashHex || "",
+      used: d.used === true,
+      usedAtMs: Number(d.usedAtMs || 0),
+      issuedAtMs: Number(d.issuedAtMs || 0),
+      expiresAtMs: Number(d.expiresAtMs || 0)
+    });
+  } catch (err) {
+    console.warn("Could not fetch Developer One-Time Code from Firestore:", err?.message || err);
+    return false;
+  }
+}
+
+async function markAdminOneTimeCodeUsedInFirestore(targetAdminId) {
+  if (!targetAdminId) return false;
+  const fb = await initFirebaseSdk();
+  if (!fb || !cloudUser) return false;
+  try {
+    const { doc, updateDoc, serverTimestamp } = fb.fsMod;
+    await updateDoc(doc(fb.db, "admin_one_time_codes", targetAdminId), {
+      used: true,
+      usedAtMs: Date.now(),
+      updatedAt: serverTimestamp()
+    });
+    return true;
+  } catch (_) {
+    return false;
+  }
+}
+
 async function syncAdminCredentialsFromCloud() {
   const fb = await initFirebaseSdk();
   if (!fb || !cloudUser) return false;
@@ -5705,6 +5769,68 @@ function renderDesktopAdminGoogleVerifyCardHtml(chosenSummary, cloudEmailMatches
   `;
 }
 
+let devOneTimeCodeState = {
+  targetAdminId: "",
+  enteredCode: "",
+  verified: false,
+  isChecking: false,
+  statusMessage: "",
+  errorMessage: ""
+};
+let lastIssuedOneTimeCodeValue = "";
+
+function renderDesktopDeveloperOneTimeCodeCardHtml(chosenSummary) {
+  const adminId = chosenSummary.adminId;
+  const isSame = devOneTimeCodeState.targetAdminId === adminId;
+  const isVerified = isSame && devOneTimeCodeState.verified === true;
+  const enteredVal = isSame ? devOneTimeCodeState.enteredCode || "" : "";
+
+  return `
+    <div id="deskDevOneTimeCodeCard" style="padding: 12px; border-radius: 10px; border: 1.5px solid ${isVerified ? "#86EFAC" : "#93C5FD"}; background: ${isVerified ? "#ECFDF5" : "#F0F7FF"}; display: grid; gap: 8px;">
+      <div style="display: flex; justify-content: space-between; align-items: center; gap: 8px; flex-wrap: wrap;">
+        <span style="font-size: 12px; font-weight: 800; color: var(--navy);">Option 2: Developer-Issued One-Time Code (OTP)</span>
+        <span class="badge ${isVerified ? "badge-ok" : "badge-gold"}">${isVerified ? "VERIFIED" : "FREE • NO CARD"}</span>
+      </div>
+      <div style="font-size: 11.5px; color: #334155; line-height: 1.45;">
+        Ask Developer (<strong>Md. Nafiul Islam Nahin</strong>) to generate a free single-use One-Time Code from the Developer Admin Panel and share it with you. Enter it below to unlock setting your new private password — no mobile SMS or card required.
+      </div>
+      ${
+        isVerified
+          ? `<div style="font-size: 12px; font-weight: 700; color: #166534;">✓ Developer One-Time Code verified! Create your new private password below.</div>`
+          : `<label style="font-size: 12px; font-weight: 700;">One-Time Code from Developer
+              <input
+                type="text"
+                id="deskDevOneTimeCodeInput"
+                class="input"
+                value="${escapeHtml(enteredVal)}"
+                placeholder="e.g. ABCD-EFGH-JKLM"
+                autocomplete="off"
+                style="letter-spacing: 0.08em; text-transform: uppercase;"
+              />
+            </label>
+            <button type="button" id="deskVerifyDevOtpBtn" class="btn btn-primary" data-action="verify-dev-one-time-code" ${devOneTimeCodeState.isChecking ? "disabled" : ""}>
+              ${devOneTimeCodeState.isChecking ? "Checking One-Time Code..." : "Verify One-Time Code"}
+            </button>
+            ${
+              !cloudUser
+                ? `<div style="font-size: 11px; color: #475569;">Checking from a separate phone or PC? Tap <strong>Verify Google</strong> above once (any Gmail works) to sync the code from Cloud Firestore for free.</div>`
+                : ""
+            }`
+      }
+      ${
+        isSame && devOneTimeCodeState.statusMessage
+          ? `<div style="font-size: 11.5px; font-weight: 700; color: ${isVerified ? "#166534" : "var(--navy)"};">${escapeHtml(devOneTimeCodeState.statusMessage)}</div>`
+          : ""
+      }
+      ${
+        isSame && devOneTimeCodeState.errorMessage
+          ? `<div style="font-size: 11.5px; font-weight: 700; color: #B91C1C; background: #FEF2F2; border: 1px solid #FECACA; border-radius: 8px; padding: 8px;">${escapeHtml(devOneTimeCodeState.errorMessage)}</div>`
+          : ""
+      }
+    </div>
+  `;
+}
+
 function renderDesktopAdminOtpCardHtml(chosenSummary) {
   const adminId = chosenSummary.adminId;
   const officialDisplay = chosenSummary.mobileNumber || officialAdminPhoneDisplay(adminId);
@@ -5716,7 +5842,9 @@ function renderDesktopAdminOtpCardHtml(chosenSummary) {
   const cooldown = isSameTarget ? Number(adminOtpState.cooldownSeconds || 0) : 0;
 
   return `
-    <div style="padding: 12px; border-radius: 10px; border: 1px solid ${isVerified ? "#86EFAC" : "#BFDBFE"}; background: ${isVerified ? "#ECFDF5" : "#F0F7FF"}; display: grid; gap: 8px;">
+    <details style="padding: 10px 12px; border-radius: 10px; border: 1px dashed #CBD5E1; background: #F8FAFC;">
+      <summary style="cursor: pointer; font-size: 11.5px; font-weight: 700; color: #475569;">Optional: Official Mobile SMS OTP (Requires Firebase Blaze Plan)</summary>
+      <div style="margin-top: 10px; display: grid; gap: 8px;">
       <div style="display: flex; justify-content: space-between; align-items: center; gap: 8px; flex-wrap: wrap;">
         <span style="font-size: 12px; font-weight: 800; color: var(--navy);">Optional: Official Mobile SMS OTP</span>
         <span class="badge ${isVerified ? "badge-ok" : "badge-navy"}">${isVerified ? "VERIFIED" : "BLAZE SMS"}</span>
@@ -5782,7 +5910,8 @@ function renderDesktopAdminOtpCardHtml(chosenSummary) {
           ? `<div style="font-size: 11.5px; font-weight: 700; color: #B91C1C; background: #FEF2F2; border: 1px solid #FECACA; border-radius: 8px; padding: 8px;">${escapeHtml(adminOtpState.errorMessage)}</div>`
           : ""
       }
-    </div>
+      </div>
+    </details>
   `;
 }
 
@@ -5815,8 +5944,9 @@ function renderAdmin() {
         chosenEmail &&
         cloudUser.email.toLowerCase() === chosenEmail.toLowerCase()
     );
-    const setupUnlocked = cloudEmailMatches || isPhoneVerified;
-    const resetUnlocked = cloudEmailMatches || isPhoneVerified || (isSameOtpTarget && adminOtpState.showBackupReset);
+    const isDevOtpVerified = devOneTimeCodeState.targetAdminId === chosenSummary.adminId && devOneTimeCodeState.verified === true;
+    const setupUnlocked = cloudEmailMatches || isPhoneVerified || isDevOtpVerified;
+    const resetUnlocked = cloudEmailMatches || isPhoneVerified || isDevOtpVerified || (isSameOtpTarget && adminOtpState.showBackupReset);
 
     return `
       <div class="two-col-grid">
@@ -5864,10 +5994,11 @@ function renderAdmin() {
             effectiveMode === "setup"
               ? `<div style="display: grid; gap: 10px;">
                   ${renderDesktopAdminGoogleVerifyCardHtml(chosenSummary, cloudEmailMatches)}
-                  ${!cloudEmailMatches ? renderDesktopAdminOtpCardHtml(chosenSummary) : ""}
+                  ${!cloudEmailMatches ? renderDesktopDeveloperOneTimeCodeCardHtml(chosenSummary) : ""}
+                  ${!cloudEmailMatches && !isDevOtpVerified ? renderDesktopAdminOtpCardHtml(chosenSummary) : ""}
                   <form id="desktopAdminSetupForm" style="display: grid; gap: 10px;">
                     ${
-                      needsInvite && !cloudEmailMatches && !isPhoneVerified
+                      needsInvite && !cloudEmailMatches && !isPhoneVerified && !isDevOtpVerified
                         ? `<label style="font-size: 12px; font-weight: 700;">Or Single-Use Co-Admin Invite Code
                             <input type="text" id="deskAdminInviteCode" class="input" placeholder="e.g. ABCD-EFGH-JKLM" autocomplete="off" />
                           </label>`
@@ -5877,7 +6008,7 @@ function renderAdmin() {
                       ${
                         setupUnlocked
                           ? "Step 2 Unlocked: Create an 8+ character private password with uppercase, lowercase, number, and symbol."
-                          : `Step 2 Locked: Verify via your official Google account (Free • No Card)${needsInvite ? ", co-admin invite code," : ""} or SMS OTP (${escapeHtml(chosenMaskedPhone)}) above to set password.`
+                          : "Step 2 Locked: Verify via your official Google account or enter the Developer One-Time Code above to set your password."
                       }
                     </div>
                     <label style="font-size: 12px; font-weight: 700;">New Private Password
@@ -5893,13 +6024,14 @@ function renderAdmin() {
               : effectiveMode === "reset"
                 ? `<div style="display: grid; gap: 10px;">
                     ${renderDesktopAdminGoogleVerifyCardHtml(chosenSummary, cloudEmailMatches)}
-                    ${!cloudEmailMatches ? renderDesktopAdminOtpCardHtml(chosenSummary) : ""}
+                    ${!cloudEmailMatches ? renderDesktopDeveloperOneTimeCodeCardHtml(chosenSummary) : ""}
+                    ${!cloudEmailMatches && !isDevOtpVerified ? renderDesktopAdminOtpCardHtml(chosenSummary) : ""}
                     <form id="desktopAdminResetForm" style="display: grid; gap: 10px;">
                       <div style="font-size: 12px; font-weight: 700; padding: 8px 10px; border-radius: 8px; background: ${resetUnlocked ? "#ECFDF5" : "#F8FAFC"}; color: ${resetUnlocked ? "#166534" : "#475569"}; border: 1px solid ${resetUnlocked ? "#86EFAC" : "#E2E8F0"};">
                         ${
                           resetUnlocked
-                            ? "Identity Confirmed: Set your new strong password below to reset & format your old password."
-                            : `Step 2 Locked: Verify via Google (${escapeHtml(chosenEmail)}), SMS OTP (${escapeHtml(chosenMaskedPhone)}), or Recovery Key below.`
+                            ? "Identity Confirmed: Set your new strong password below. From now on, sign in with only this password."
+                            : `Step 2 Locked: Verify via Google (${escapeHtml(chosenEmail)}) or enter the free One-Time Code from Developer above.`
                         }
                       </div>
                       <label style="font-size: 12px; font-weight: 700;">New Password
@@ -5965,7 +6097,7 @@ function renderAdmin() {
                     }
                     <div style="display: flex; gap: 8px; flex-wrap: wrap;">
                       <button type="submit" class="btn btn-primary">Verify & Sign In</button>
-                      <button type="button" class="btn btn-outline" data-action="set-admin-auth-mode" data-mode="reset">Reset / Format Password (Google / SMS OTP)</button>
+                      <button type="button" class="btn btn-outline" data-action="set-admin-auth-mode" data-mode="reset">Reset / Set Password (Google / One-Time Code)</button>
                     </div>
                   </form>`
           }
@@ -6063,16 +6195,23 @@ function renderAdmin() {
         <span class="badge badge-gold">Admin Security & Cloud Diagnostics</span>
         <h3 style="margin: 8px 0 12px; color: var(--navy);">Credentials & Co-Admin Onboarding</h3>
         ${
-          coAdminSummary && !coAdminSummary.configured
-            ? `<div style="margin-bottom: 14px; padding: 10px; border: 1px solid var(--border); border-radius: 10px; background: var(--surface-muted);">
-                <div style="font-size: 12.5px; font-weight: 700; color: var(--navy); margin-bottom: 6px;">Onboard ${escapeHtml(coAdminSummary.fullName)}</div>
-                <button type="button" class="btn btn-primary btn-sm" data-action="generate-coadmin-invite" data-admin-id="${escapeHtml(coAdminSummary.adminId)}">Generate Single-Use Invite Code</button>
+          coAdminSummary && user.id === ADMIN_NAFIUL_ID
+            ? `<div style="margin-bottom: 14px; padding: 12px; border: 1.5px solid #93C5FD; border-radius: 10px; background: #F0F7FF; display: grid; gap: 8px;">
+                <div style="display: flex; justify-content: space-between; align-items: center; gap: 8px; flex-wrap: wrap;">
+                  <div style="font-size: 12.5px; font-weight: 700; color: var(--navy);">Issue Free One-Time Code for ${escapeHtml(coAdminSummary.fullName)}</div>
+                  <span class="badge badge-gold">FREE • NO CARD</span>
+                </div>
+                <div style="font-size: 11.5px; color: #334155; line-height: 1.4;">Generate a single-use 24-hour One-Time Code (OTP) and share it with ${escapeHtml(coAdminSummary.fullName)}. Once used to set a new password, it expires immediately.</div>
+                <button type="button" class="btn btn-primary btn-sm" data-action="generate-coadmin-invite" data-admin-id="${escapeHtml(coAdminSummary.adminId)}">Generate One-Time Login / Reset Code</button>
               </div>`
             : ""
         }
         ${
           lastIssuedSecretNotice
-            ? `<div style="margin-bottom: 12px; padding: 10px; background: var(--ok-bg); border: 1px solid #86EFAC; border-radius: 10px; font-size: 12px; color: #166534;">${escapeHtml(lastIssuedSecretNotice)}</div>`
+            ? `<div style="margin-bottom: 12px; padding: 10px; background: var(--ok-bg); border: 1px solid #86EFAC; border-radius: 10px; font-size: 12px; color: #166534; display: grid; gap: 6px;">
+                <div>${escapeHtml(lastIssuedSecretNotice)}</div>
+                ${lastIssuedOneTimeCodeValue ? `<button type="button" class="btn btn-gold btn-sm" data-action="copy-issued-secret" style="justify-self: start;">Copy One-Time Code</button>` : ""}
+              </div>`
             : ""
         }
         <form id="desktopAdminChangePasswordForm" style="display: grid; gap: 8px; margin-bottom: 14px;">
@@ -7523,15 +7662,51 @@ function setupListeners() {
       render();
     } else if (action === "generate-coadmin-invite") {
       const targetId = actBtn.dataset.adminId;
-      desktopAdminAuth.generateSecondAdminInvite(targetId).then((res) => {
+      desktopAdminAuth.generateSecondAdminInvite(targetId, { allowReset: true }).then(async (res) => {
         if (res.ok) {
-          lastIssuedSecretNotice = `Single-use invite code for ${res.targetAdminName}: ${res.setupToken}`;
-          showToast(`Invite generated for ${res.targetAdminName}.`);
+          lastIssuedOneTimeCodeValue = res.setupToken;
+          const synced = await pushAdminOneTimeCodeToFirestore(res.cloudPayload);
+          lastIssuedSecretNotice = `One-Time Code for ${res.targetAdminName}: ${res.setupToken}${synced ? " (Synced to Cloud — valid 24h, single-use)" : " (Saved locally — sign in Google Cloud Sync to share across devices)"}`;
+          showToast(`One-Time Code generated for ${res.targetAdminName}.`);
         } else {
           showToast(res.error, true);
         }
         render();
       });
+    } else if (action === "copy-issued-secret") {
+      if (lastIssuedOneTimeCodeValue) {
+        navigator.clipboard?.writeText(lastIssuedOneTimeCodeValue).then(
+          () => showToast(`Copied One-Time Code: ${lastIssuedOneTimeCodeValue}`),
+          () => showToast(`One-Time Code: ${lastIssuedOneTimeCodeValue}`)
+        );
+      }
+    } else if (action === "verify-dev-one-time-code") {
+      const entered = (document.getElementById("deskDevOneTimeCodeInput")?.value || "").trim().toUpperCase();
+      devOneTimeCodeState = {
+        targetAdminId: selectedLoginAdminId,
+        enteredCode: entered,
+        verified: false,
+        isChecking: true,
+        statusMessage: "",
+        errorMessage: ""
+      };
+      render();
+      (async () => {
+        if (cloudUser) {
+          await syncAdminOneTimeCodeFromCloud(selectedLoginAdminId).catch(() => {});
+        }
+        const v = await desktopAdminAuth.verifyDeveloperOneTimeCode(selectedLoginAdminId, entered);
+        devOneTimeCodeState = {
+          targetAdminId: selectedLoginAdminId,
+          enteredCode: entered,
+          verified: v.ok,
+          isChecking: false,
+          statusMessage: v.ok ? v.message : "",
+          errorMessage: v.ok ? "" : v.error
+        };
+        showToast(v.ok ? v.message : v.error, !v.ok);
+        render();
+      })();
     } else if (action === "trigger-google-auth") {
       signInWithGoogleCloud();
     } else if (action === "refresh-cloud-users") {
@@ -8201,6 +8376,8 @@ function setupListeners() {
       const verifiedEmail = cloudUser?.emailVerified ? cloudUser.email : "";
       const verifiedOtpPhone =
         adminOtpState.targetAdminId === selectedLoginAdminId ? adminOtpState.verifiedPhoneE164 : "";
+      const isDevOtpVerified =
+        devOneTimeCodeState.targetAdminId === selectedLoginAdminId && devOneTimeCodeState.verified === true;
       desktopAdminAuth
         .resetPasswordWithRecoveryOrGoogle(
           selectedLoginAdminId,
@@ -8208,14 +8385,20 @@ function setupListeners() {
           rec,
           npw,
           cpw,
-          verifiedOtpPhone
+          verifiedOtpPhone,
+          isDevOtpVerified
         )
         .then(async (res) => {
           if (res.ok) {
             verifiedAdminSessionId = res.adminId;
+            if (res.consumedOneTimeCode) {
+              await markAdminOneTimeCodeUsedInFirestore(res.adminId).catch(() => {});
+            }
             await pushAdminCloudCredentialToFirestore(desktopAdminAuth.exportCloudCredentialPayload(res.adminId));
             lastIssuedSecretNotice = `New One-Time Recovery Key: ${res.recoveryCode}`;
+            lastIssuedOneTimeCodeValue = "";
             desktopAdminAuthMode = "login";
+            devOneTimeCodeState = { targetAdminId: "", enteredCode: "", verified: false, isChecking: false, statusMessage: "", errorMessage: "" };
             resetDesktopAdminOtpState();
             showToast(res.message);
           } else {

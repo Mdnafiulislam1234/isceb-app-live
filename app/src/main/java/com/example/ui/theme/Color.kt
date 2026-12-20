@@ -12,7 +12,7 @@ val GoldSoft = Color(0xFFF4E2A3)
 val GoldDark = Color(0xFFB58E23)
 val GoldLight = Color(0xFFFFF7DC)
 
-val DevRoyalTeal = Color(0xFFF5CEC7)
+val DevRoyalTeal = Color(0xFFA64840)
 val DevRoyalTealText = Color(0xFFA64840)
 val DevRoyalTealLight = Color(0xFFF5CEC7)
 val DevRoyalTealBg = Color(0xFFFFF8F6)

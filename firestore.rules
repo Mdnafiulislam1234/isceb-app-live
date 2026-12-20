@@ -856,5 +856,53 @@ service cloud.firestore {
                        incoming().updatedAtMs is int && incoming().updatedAtMs > 0 &&
                        incoming().updatedAt == request.time;
     }
+
+    // Free Developer-issued single-use one-time login/reset codes (salted PBKDF2 hash ONLY, never plaintext)
+    match /admin_one_time_codes/{targetAdminId} {
+      allow get: if isSignedIn() && isValidId(targetAdminId) && (targetAdminId == 'admin-1' || targetAdminId == 'admin-2');
+      allow list, delete: if false;
+      allow create: if isSignedIn() &&
+                       isValidId(targetAdminId) &&
+                       (targetAdminId == 'admin-1' || targetAdminId == 'admin-2') &&
+                       isSpecificAdminEmail('admin-1') &&
+                       incoming().keys().hasOnly([
+                         'targetAdminId', 'saltHex', 'hashHex', 'used', 'usedAtMs',
+                         'issuedAtMs', 'expiresAtMs', 'updatedAt'
+                       ]) &&
+                       incoming().targetAdminId == targetAdminId &&
+                       incoming().saltHex is string && incoming().saltHex.size() >= 16 && incoming().saltHex.size() <= 128 &&
+                       incoming().hashHex is string && incoming().hashHex.size() >= 32 && incoming().hashHex.size() <= 256 &&
+                       incoming().used == false &&
+                       incoming().usedAtMs == 0 &&
+                       incoming().issuedAtMs is int && incoming().issuedAtMs > 0 &&
+                       incoming().expiresAtMs is int && incoming().expiresAtMs > incoming().issuedAtMs &&
+                       incoming().updatedAt == request.time;
+      allow update: if isSignedIn() &&
+                       isValidId(targetAdminId) &&
+                       (targetAdminId == 'admin-1' || targetAdminId == 'admin-2') &&
+                       incoming().keys().hasOnly([
+                         'targetAdminId', 'saltHex', 'hashHex', 'used', 'usedAtMs',
+                         'issuedAtMs', 'expiresAtMs', 'updatedAt'
+                       ]) &&
+                       incoming().targetAdminId == existing().targetAdminId &&
+                       incoming().updatedAt == request.time &&
+                       (
+                         (
+                           isSpecificAdminEmail('admin-1') &&
+                           incoming().saltHex is string && incoming().saltHex.size() >= 16 && incoming().saltHex.size() <= 128 &&
+                           incoming().hashHex is string && incoming().hashHex.size() >= 32 && incoming().hashHex.size() <= 256 &&
+                           incoming().used == false &&
+                           incoming().usedAtMs == 0 &&
+                           incoming().issuedAtMs is int && incoming().issuedAtMs > 0 &&
+                           incoming().expiresAtMs is int && incoming().expiresAtMs > incoming().issuedAtMs
+                         ) ||
+                         (
+                           existing().used == false &&
+                           incoming().used == true &&
+                           incoming().usedAtMs is int && incoming().usedAtMs > 0 &&
+                           incoming().diff(existing()).affectedKeys().hasOnly(['used', 'usedAtMs', 'updatedAt'])
+                         )
+                       );
+    }
   }
 }

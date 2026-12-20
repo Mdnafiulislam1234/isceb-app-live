@@ -653,6 +653,11 @@ class SupplyChainViewModel(application: Application) : AndroidViewModel(applicat
                     repository.adminAuthManager.setCloudClaimedStatus(adminId, cloudClaimed)
                 }
 
+                val otpRes = cloudRepo.fetchAdminOneTimeCode(adminId)
+                otpRes.getOrNull()?.let { remoteOtp ->
+                    repository.adminAuthManager.importCloudOneTimeCode(remoteOtp)
+                }
+
                 val expectedEmail = AdminAuthManager.officialEmail(adminId)
                 if (verifiedEmail != null && verifiedEmail.equals(expectedEmail, ignoreCase = true)) {
                     val credRes = cloudRepo.fetchAdminCloudCredential(adminId)
@@ -2332,13 +2337,24 @@ class SupplyChainViewModel(application: Application) : AndroidViewModel(applicat
     }
 
     fun generateCoAdminSetupInvite(targetAdminId: String): AdminAuthResult {
-        val result = repository.adminAuthManager.generateSecondAdminSetupInvite(targetAdminId)
+        val result = repository.adminAuthManager.generateSecondAdminSetupInvite(targetAdminId, allowReset = true)
         refreshAdminAuthState()
         when (result) {
             is AdminAuthResult.SetupInviteGenerated -> {
-                val msg = "Single-use invite for ${result.targetAdminName}: ${result.setupToken} (expires in 24h)"
-                _latestCoAdminInviteNotice.value = msg
-                showNotification(msg)
+                val baseMsg = "One-Time Code for ${result.targetAdminName}: ${result.setupToken} (valid 24h, single-use)"
+                _latestCoAdminInviteNotice.value = baseMsg
+                showNotification(baseMsg)
+                result.cloudPayload?.let { payload ->
+                    val cloudRepo = cloudSyncRepository
+                    if (cloudRepo != null) {
+                        viewModelScope.launch {
+                            val pushRes = cloudRepo.pushAdminOneTimeCode(payload)
+                            if (pushRes.isSuccess) {
+                                _latestCoAdminInviteNotice.value = "$baseMsg • Synced to Cloud"
+                            }
+                        }
+                    }
+                }
             }
             is AdminAuthResult.Failure -> {
                 showNotification(result.errorMessage, isError = true)
@@ -2389,6 +2405,7 @@ class SupplyChainViewModel(application: Application) : AndroidViewModel(applicat
         } else {
             null
         }
+        val consumedOtp = recoveryCode.isNotBlank() && repository.adminAuthManager.verifyOneTimeCode(adminId, recoveryCode)
         val result = repository.adminAuthManager.resetPasswordWithVerification(
             adminId = adminId,
             verifiedGoogleEmail = cloudAuthUser.value?.email,
@@ -2402,6 +2419,14 @@ class SupplyChainViewModel(application: Application) : AndroidViewModel(applicat
             is AdminAuthResult.Authenticated -> {
                 repository.activateVerifiedAdminSession(result.adminId)
                 pushAdminCredentialToCloudAsync(result.adminId)
+                if (consumedOtp) {
+                    val cloudRepo = cloudSyncRepository
+                    if (cloudRepo != null) {
+                        viewModelScope.launch {
+                            cloudRepo.markAdminOneTimeCodeUsed(result.adminId)
+                        }
+                    }
+                }
                 ensureStaffCloudListeners(includeAdminLogs = true)
                 resetAdminPhoneOtpState()
                 result.oneTimeRecoveryCode?.let { code ->

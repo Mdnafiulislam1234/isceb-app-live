@@ -84,6 +84,7 @@ import com.example.ui.theme.DevRoyalTeal
 import com.example.ui.theme.DevRoyalTealBg
 import com.example.ui.theme.DevRoyalTealText
 import com.example.ui.theme.GoldDark
+import com.example.ui.theme.GoldLight
 import com.example.ui.theme.GoldMetallic
 import com.example.ui.theme.GoldSoft
 import com.example.ui.theme.NavyDark
@@ -543,24 +544,37 @@ fun AdminLoginDialog(
 
                         if (!isGoogleMatch) {
                             Spacer(modifier = Modifier.height(8.dp))
-                            AdminPhoneOtpVerificationCard(
-                                selectedAdminId = selectedAdminId,
-                                officialDisplay = officialDisplay,
-                                officialMasked = officialMasked,
-                                phoneInput = phoneInput,
-                                onPhoneInputChange = {
-                                    phoneInput = it
-                                    authError = null
-                                },
-                                otpState = otpState,
-                                otpCode = otpCode,
-                                onOtpCodeChange = {
-                                    otpCode = it.filter { ch -> ch.isDigit() }.take(6)
-                                    authError = null
-                                },
-                                onSendOtp = { onSendPhoneOtp(selectedAdminId, phoneInput) },
-                                onVerifyOtp = { onVerifyPhoneOtp(selectedAdminId, otpCode) }
-                            )
+                            var showSmsOtp by remember(selectedAdminId, mode) { mutableStateOf(false) }
+                            TextButton(
+                                onClick = { showSmsOtp = !showSmsOtp },
+                                modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)
+                            ) {
+                                Text(
+                                    text = if (showSmsOtp) "Hide Optional SMS OTP (Blaze Plan)" else "Optional: Official Mobile SMS OTP (Requires Blaze Plan)",
+                                    fontSize = 10.5.sp,
+                                    color = Color(0xFF475569)
+                                )
+                            }
+                            if (showSmsOtp) {
+                                AdminPhoneOtpVerificationCard(
+                                    selectedAdminId = selectedAdminId,
+                                    officialDisplay = officialDisplay,
+                                    officialMasked = officialMasked,
+                                    phoneInput = phoneInput,
+                                    onPhoneInputChange = {
+                                        phoneInput = it
+                                        authError = null
+                                    },
+                                    otpState = otpState,
+                                    otpCode = otpCode,
+                                    onOtpCodeChange = {
+                                        otpCode = it.filter { ch -> ch.isDigit() }.take(6)
+                                        authError = null
+                                    },
+                                    onSendOtp = { onSendPhoneOtp(selectedAdminId, phoneInput) },
+                                    onVerifyOtp = { onVerifyPhoneOtp(selectedAdminId, otpCode) }
+                                )
+                            }
                         }
 
                         Spacer(modifier = Modifier.height(8.dp))
@@ -650,24 +664,94 @@ fun AdminLoginDialog(
 
                         if (!isGoogleMatch) {
                             Spacer(modifier = Modifier.height(8.dp))
-                            AdminPhoneOtpVerificationCard(
-                                selectedAdminId = selectedAdminId,
-                                officialDisplay = officialDisplay,
-                                officialMasked = officialMasked,
-                                phoneInput = phoneInput,
-                                onPhoneInputChange = {
-                                    phoneInput = it
-                                    authError = null
-                                },
-                                otpState = otpState,
-                                otpCode = otpCode,
-                                onOtpCodeChange = {
-                                    otpCode = it.filter { ch -> ch.isDigit() }.take(6)
-                                    authError = null
-                                },
-                                onSendOtp = { onSendPhoneOtp(selectedAdminId, phoneInput) },
-                                onVerifyOtp = { onVerifyPhoneOtp(selectedAdminId, otpCode) }
-                            )
+                            Column(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clip(RoundedCornerShape(10.dp))
+                                    .background(Color(0xFFF0F7FF))
+                                    .border(1.2.dp, Color(0xFF93C5FD), RoundedCornerShape(10.dp))
+                                    .padding(10.dp),
+                                verticalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Text(
+                                        text = "Option 2: Developer One-Time Code (OTP)",
+                                        fontSize = 11.5.sp,
+                                        fontWeight = FontWeight.Bold,
+                                        color = NavyPrimary
+                                    )
+                                    Box(
+                                        modifier = Modifier
+                                            .clip(RoundedCornerShape(6.dp))
+                                            .background(GoldLight)
+                                            .padding(horizontal = 6.dp, vertical = 2.dp)
+                                    ) {
+                                        Text(
+                                            text = "FREE • NO CARD",
+                                            fontSize = 8.5.sp,
+                                            fontWeight = FontWeight.Bold,
+                                            color = GoldDark
+                                        )
+                                    }
+                                }
+                                Text(
+                                    text = "Ask Developer (Md. Nafiul Islam Nahin) to generate a free single-use code from the Developer Admin Panel and share it with you. Enter it below to set your new private password.",
+                                    fontSize = 10.sp,
+                                    color = Color(0xFF334155),
+                                    lineHeight = 14.sp
+                                )
+                                OutlinedTextField(
+                                    value = recoveryCode,
+                                    onValueChange = {
+                                        recoveryCode = it.uppercase()
+                                        authError = null
+                                    },
+                                    label = { Text("Enter One-Time Code from Developer") },
+                                    placeholder = { Text("e.g. ABCD-EFGH-JKLM") },
+                                    singleLine = true,
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .testTag("input_admin_recovery_code"),
+                                    colors = OutlinedTextFieldDefaults.colors(focusedBorderColor = GoldMetallic)
+                                )
+                            }
+
+                            Spacer(modifier = Modifier.height(6.dp))
+                            var showRecoverSmsOtp by remember(selectedAdminId, mode) { mutableStateOf(false) }
+                            TextButton(
+                                onClick = { showRecoverSmsOtp = !showRecoverSmsOtp },
+                                modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)
+                            ) {
+                                Text(
+                                    text = if (showRecoverSmsOtp) "Hide Optional SMS OTP (Blaze Plan)" else "Optional: Official Mobile SMS OTP (Requires Blaze Plan)",
+                                    fontSize = 10.5.sp,
+                                    color = Color(0xFF475569)
+                                )
+                            }
+                            if (showRecoverSmsOtp) {
+                                AdminPhoneOtpVerificationCard(
+                                    selectedAdminId = selectedAdminId,
+                                    officialDisplay = officialDisplay,
+                                    officialMasked = officialMasked,
+                                    phoneInput = phoneInput,
+                                    onPhoneInputChange = {
+                                        phoneInput = it
+                                        authError = null
+                                    },
+                                    otpState = otpState,
+                                    otpCode = otpCode,
+                                    onOtpCodeChange = {
+                                        otpCode = it.filter { ch -> ch.isDigit() }.take(6)
+                                        authError = null
+                                    },
+                                    onSendOtp = { onSendPhoneOtp(selectedAdminId, phoneInput) },
+                                    onVerifyOtp = { onVerifyPhoneOtp(selectedAdminId, otpCode) }
+                                )
+                            }
                         }
 
                         Spacer(modifier = Modifier.height(8.dp))
@@ -685,9 +769,9 @@ fun AdminLoginDialog(
                         ) {
                             Text(
                                 text = if (isRecoverUnlocked) {
-                                    "Identity Confirmed: Enter your new password below to reset & format your old password."
+                                    "Step 2 Unlocked: Create your new private strong password below. From now on, sign in with only this password."
                                 } else {
-                                    "Verify via Google (${selectedSummary.email}), SMS OTP ($officialMasked), or Recovery Key to unlock password reset."
+                                    "Step 2 Locked: Verify via Google (${selectedSummary.email}) or enter the free One-Time Code from Developer above."
                                 },
                                 color = if (isRecoverUnlocked) Color(0xFF166534) else Color(0xFF475569),
                                 fontSize = 10.5.sp,
@@ -735,22 +819,7 @@ fun AdminLoginDialog(
                             colors = OutlinedTextFieldDefaults.colors(focusedBorderColor = GoldMetallic)
                         )
 
-                        if (!isGoogleMatch && !isPhoneVerifiedForSelected) {
-                            Spacer(modifier = Modifier.height(8.dp))
-                            OutlinedTextField(
-                                value = recoveryCode,
-                                onValueChange = {
-                                    recoveryCode = it
-                                    authError = null
-                                },
-                                label = { Text("Or One-Time Recovery Key") },
-                                singleLine = true,
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .testTag("input_admin_recovery_code"),
-                                colors = OutlinedTextFieldDefaults.colors(focusedBorderColor = GoldMetallic)
-                            )
-                        }
+                        Spacer(modifier = Modifier.height(6.dp))
 
                         TextButton(
                             onClick = { mode = AdminAuthMode.SIGN_IN; authError = null },

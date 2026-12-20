@@ -547,14 +547,36 @@ fun AdminSettingsDialog(
                             fontWeight = FontWeight.SemiBold
                         )
 
-                        if (coAdmin != null && coAdmin.status == AdminAccountStatus.PENDING_SETUP) {
-                            Button(
-                                onClick = { onGenerateCoAdminInvite(coAdmin.adminId) },
-                                colors = ButtonDefaults.buttonColors(containerColor = NavyPrimary, contentColor = GoldMetallic),
-                                shape = RoundedCornerShape(8.dp),
-                                modifier = Modifier.fillMaxWidth().testTag("btn_generate_coadmin_invite")
+                        if (coAdmin != null && activeAdminId == com.example.auth.AdminAuthManager.ADMIN_NAFIUL_ID) {
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clip(RoundedCornerShape(10.dp))
+                                    .background(Color(0xFFF0F7FF))
+                                    .border(1.dp, Color(0xFF93C5FD), RoundedCornerShape(10.dp))
+                                    .padding(10.dp)
                             ) {
-                                Text("Generate Single-Use Invite for ${coAdmin.fullName}", fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                    Text(
+                                        text = "Free One-Time Code for ${coAdmin.fullName} (No Card • No SMS)",
+                                        fontSize = 11.5.sp,
+                                        fontWeight = FontWeight.Bold,
+                                        color = NavyPrimary
+                                    )
+                                    Text(
+                                        text = "Generate a single-use 24h OTP code and share it with ${coAdmin.fullName} to set a new private password.",
+                                        fontSize = 10.sp,
+                                        color = Color(0xFF334155)
+                                    )
+                                    Button(
+                                        onClick = { onGenerateCoAdminInvite(coAdmin.adminId) },
+                                        colors = ButtonDefaults.buttonColors(containerColor = NavyPrimary, contentColor = GoldMetallic),
+                                        shape = RoundedCornerShape(8.dp),
+                                        modifier = Modifier.fillMaxWidth().testTag("btn_generate_coadmin_invite")
+                                    ) {
+                                        Text("Generate One-Time Login / Reset Code", fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                                    }
+                                }
                             }
                         }
 

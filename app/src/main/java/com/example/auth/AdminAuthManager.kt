@@ -43,6 +43,16 @@ data class AdminCloudCredential(
     val updatedAtMs: Long = 0L
 )
 
+data class AdminOneTimeCodePayload(
+    val targetAdminId: String,
+    val saltHex: String,
+    val hashHex: String,
+    val used: Boolean = false,
+    val usedAtMs: Long = 0L,
+    val issuedAtMs: Long = 0L,
+    val expiresAtMs: Long = 0L
+)
+
 sealed class AdminAuthResult {
     data class Authenticated(
         val adminId: String,
@@ -55,7 +65,8 @@ sealed class AdminAuthResult {
         val targetAdminId: String,
         val targetAdminName: String,
         val setupToken: String,
-        val expiresAtMillis: Long
+        val expiresAtMillis: Long,
+        val cloudPayload: AdminOneTimeCodePayload? = null
     ) : AdminAuthResult()
 
     data class Success(
@@ -342,7 +353,7 @@ class AdminAuthManager(
      * Generates a single-use cryptographic setup invite token for an unconfigured co-admin.
      * Must only be called while another admin has a verified active session.
      */
-    fun generateSecondAdminSetupInvite(targetAdminId: String): AdminAuthResult {
+    fun generateSecondAdminSetupInvite(targetAdminId: String, allowReset: Boolean = false): AdminAuthResult {
         val currentSessionAdminId = getValidatedSessionAdminId()
             ?: return AdminAuthResult.Failure("Active admin session required to issue an invite token.")
         if (targetAdminId !in getOrderedAdminIds()) {
@@ -351,17 +362,19 @@ class AdminAuthManager(
         if (targetAdminId == currentSessionAdminId) {
             return AdminAuthResult.Failure("Choose the co-admin account that has not yet created a password.")
         }
-        if (hasCredentials(targetAdminId)) {
+        if (!allowReset && hasCredentials(targetAdminId)) {
             return AdminAuthResult.Failure("${adminDisplayName(targetAdminId)} already has a configured password.")
         }
 
         val token = generateHumanFriendlyToken(12)
         val salt = generateRandomBytes(SALT_BYTES)
+        val saltHex = bytesToHex(salt)
         val hashHex = pbkdf2Hex(token.toCharArray(), salt)
-        val expiresAt = timeProvider() + INVITE_TTL_MILLIS
+        val issuedAt = timeProvider()
+        val expiresAt = issuedAt + INVITE_TTL_MILLIS
 
         prefs.edit()
-            .putString(keyInviteSalt(targetAdminId), bytesToHex(salt))
+            .putString(keyInviteSalt(targetAdminId), saltHex)
             .putString(keyInviteHash(targetAdminId), hashHex)
             .putLong(keyInviteExpires(targetAdminId), expiresAt)
             .apply()
@@ -370,8 +383,46 @@ class AdminAuthManager(
             targetAdminId = targetAdminId,
             targetAdminName = adminDisplayName(targetAdminId),
             setupToken = token,
-            expiresAtMillis = expiresAt
+            expiresAtMillis = expiresAt,
+            cloudPayload = AdminOneTimeCodePayload(
+                targetAdminId = targetAdminId,
+                saltHex = saltHex,
+                hashHex = hashHex,
+                used = false,
+                usedAtMs = 0L,
+                issuedAtMs = issuedAt,
+                expiresAtMs = expiresAt
+            )
         )
+    }
+
+    fun importCloudOneTimeCode(payload: AdminOneTimeCodePayload): Boolean {
+        if (payload.targetAdminId !in getOrderedAdminIds()) return false
+        if (payload.used || payload.expiresAtMs <= timeProvider()) {
+            prefs.edit()
+                .remove(keyInviteSalt(payload.targetAdminId))
+                .remove(keyInviteHash(payload.targetAdminId))
+                .remove(keyInviteExpires(payload.targetAdminId))
+                .apply()
+            return false
+        }
+        if (payload.saltHex.length < 16 || payload.hashHex.length < 32) return false
+        prefs.edit()
+            .putString(keyInviteSalt(payload.targetAdminId), payload.saltHex)
+            .putString(keyInviteHash(payload.targetAdminId), payload.hashHex)
+            .putLong(keyInviteExpires(payload.targetAdminId), payload.expiresAtMs)
+            .apply()
+        return true
+    }
+
+    fun verifyOneTimeCode(adminId: String, code: String): Boolean {
+        val clean = code.trim().uppercase().replace("\\s+".toRegex(), "")
+        if (clean.isEmpty()) return false
+        val saltHex = prefs.getString(keyInviteSalt(adminId), null).orEmpty()
+        val hashHex = prefs.getString(keyInviteHash(adminId), null).orEmpty()
+        val exp = prefs.getLong(keyInviteExpires(adminId), 0L)
+        if (saltHex.isBlank() || hashHex.isBlank() || exp <= timeProvider()) return false
+        return verifySecret(clean, saltHex, hashHex)
     }
 
     /**
@@ -490,8 +541,11 @@ class AdminAuthManager(
         confirmPassword: String,
         verifiedPhoneNumber: String? = null
     ): AdminAuthResult {
-        if (!hasCredentials(adminId) && getCloudClaimedStatus(adminId) != true) {
-            return AdminAuthResult.Failure("Verify with your official Google account or SMS OTP first.")
+        val cleanCode = recoveryCode.trim().uppercase().replace("\\s+".toRegex(), "")
+        val inviteVerified = if (cleanCode.isNotBlank()) verifyOneTimeCode(adminId, cleanCode) else false
+
+        if (!hasCredentials(adminId) && getCloudClaimedStatus(adminId) != true && !inviteVerified) {
+            return AdminAuthResult.Failure("Verify with your official Google account or enter a valid Developer One-Time Code first.")
         }
         val officialEmail = when (adminId) {
             ADMIN_AMIRUL_ID -> "amirul.islam@isceb.org"
@@ -510,17 +564,17 @@ class AdminAuthManager(
         val googleVerified = !verifiedGoogleEmail.isNullOrBlank() &&
             verifiedGoogleEmail.trim().equals(officialEmail, ignoreCase = true)
 
-        val recoveryVerified = if (recoveryCode.isNotBlank()) {
+        val recoveryVerified = if (cleanCode.isNotBlank()) {
             val recSalt = prefs.getString(keyRecoverySalt(adminId), null).orEmpty()
             val recHash = prefs.getString(keyRecoveryHash(adminId), null).orEmpty()
-            recSalt.isNotBlank() && recHash.isNotBlank() && verifySecret(recoveryCode.trim(), recSalt, recHash)
+            recSalt.isNotBlank() && recHash.isNotBlank() && verifySecret(cleanCode, recSalt, recHash)
         } else {
             false
         }
 
-        if (!phoneVerified && !googleVerified && !recoveryVerified) {
+        if (!phoneVerified && !googleVerified && !recoveryVerified && !inviteVerified) {
             return AdminAuthResult.Failure(
-                "Verification required: verify SMS OTP on ${officialPhoneDisplay(adminId)}, sign in with Google ($officialEmail), or enter your one-time recovery key."
+                "Verification required: sign in with Google ($officialEmail) or enter a valid One-Time Code from Developer (Md. Nafiul Islam Nahin)."
             )
         }
         if (newPassword != confirmPassword) {
@@ -533,16 +587,21 @@ class AdminAuthManager(
 
         val rotatedRecovery = generateHumanFriendlyToken(12)
         storeCredentials(adminId, newPassword, rotatedRecovery)
-        prefs.edit()
+        val editor = prefs.edit()
             .putInt(keyFailedAttempts(adminId), 0)
             .putLong(keyLockoutUntil(adminId), 0L)
-            .apply()
+        if (inviteVerified) {
+            editor.remove(keyInviteSalt(adminId))
+                .remove(keyInviteHash(adminId))
+                .remove(keyInviteExpires(adminId))
+        }
+        editor.apply()
         createSession(adminId)
 
         return AdminAuthResult.Authenticated(
             adminId = adminId,
             fullName = adminDisplayName(adminId),
-            message = "Password reset verified for ${adminDisplayName(adminId)}.",
+            message = "Password set & verified for ${adminDisplayName(adminId)}.",
             oneTimeRecoveryCode = rotatedRecovery
         )
     }

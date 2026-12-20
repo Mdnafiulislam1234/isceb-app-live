@@ -3405,7 +3405,7 @@ function renderCourses() {
                 const cp = getClassProgress(c.id);
                 const matCount = getUniqueClassMaterials(c).length;
                 return `
-                  <div class="list-item" data-action="select-class" data-class-id="${escapeHtml(c.id)}" style="padding: 9px 11px; margin-bottom: 0; background: #F7FAFE; border: 1px solid #DFEAFA; border-radius: 12px;">
+                  <div class="list-item" data-action="select-class" data-class-id="${escapeHtml(c.id)}" style="padding: 9px 11px; margin-bottom: 0; background: #F7FAFE; border: 1px solid #163A6B; border-radius: 12px;">
                     <div style="display: flex; justify-content: space-between; gap: 8px; align-items: center;">
                       <span style="font-size: 12.8px; font-weight: 700; color: #0B2545; min-width: 0; flex: 1;">${escapeHtml(c.lectureCode)}. ${escapeHtml(c.title)}</span>
                       <div style="display: flex; align-items: center; gap: 6px; flex-shrink: 0;">

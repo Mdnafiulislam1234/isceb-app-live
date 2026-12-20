@@ -1,5 +1,6 @@
 package com.example.ui.components
 
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -85,6 +86,8 @@ fun ClassCard(
             .clip(RoundedCornerShape(14.dp))
             .clickable { onClick() }
             .testTag("class_card_${courseClass.id}"),
+        shape = RoundedCornerShape(14.dp),
+        border = BorderStroke(1.dp, Color(0xFF163A6B)),
         colors = CardDefaults.cardColors(
             containerColor = if (courseClass.isCompleted) Color(0xFFF0FDF4) else Color.White
         ),

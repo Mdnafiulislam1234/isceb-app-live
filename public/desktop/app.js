@@ -843,11 +843,21 @@ function registerOrSignInCustomStudent({ fullName, email, mobileNumber, organiza
   render();
   if (activeStudent && isApprovedStudentUser(activeStudent)) {
     showToast(`Signed in as ${cleanName} (Approved ISCEB Student)`);
+  } else if (!cloudUser) {
+    showToast(`Saved on this device only! Tap 'Continue with Google Account Sync' so ${cleanName}'s registration appears on the Admin PC for approval.`, true);
   } else {
     showToast(`Registered as ${cleanName} — Pending ISCEB Admin approval before progress & certificates unlock.`);
   }
   if (activeStudent && cloudUser) {
-    syncStudentAccountToFirestore(activeStudent);
+    const authEmail = String(cloudUser.email || "").trim().toLowerCase();
+    const stuEmail = String(activeStudent.email || "").trim().toLowerCase();
+    const isAdminAuthEmail = authEmail === "www.mdnafiulislam@gmail.com" || authEmail === "amirul.islam@isceb.org";
+    const isStuAdminEmail = stuEmail === "www.mdnafiulislam@gmail.com" || stuEmail === "amirul.islam@isceb.org";
+    if (isAdminAuthEmail && !isStuAdminEmail) {
+      pushLocalStudentToFirestoreByAdmin(activeStudent, { silent: false });
+    } else if (!isAdminAuthEmail) {
+      syncStudentAccountToFirestore(activeStudent);
+    }
   }
   return true;
 }
@@ -2537,6 +2547,73 @@ async function syncStudentAccountToFirestore(studentProfile, options = {}) {
     return true;
   } catch (err) {
     console.warn("Cloud student profile sync skipped:", err?.message || err);
+    return false;
+  }
+}
+
+async function pushLocalStudentToFirestoreByAdmin(studentProfile, { silent = false, accountStatusOverride = null, isVerifiedOverride = null } = {}) {
+  const fb = await initFirebaseSdk();
+  if (!fb || !cloudUser || !isAuthorizedCloudAdminEmail(cloudUser.email)) {
+    if (!silent) showToast("Sign in with an authorized Admin Google account first to sync this student to PC/Cloud.", true);
+    return false;
+  }
+  if (!studentProfile || !studentProfile.email) return false;
+  const stuEmail = String(studentProfile.email || "").trim().toLowerCase();
+  if (stuEmail === "www.mdnafiulislam@gmail.com" || stuEmail === "amirul.islam@isceb.org") {
+    if (!silent) showToast("Admin email accounts stay managed under Admin Governance (cannot overwrite admin UID as a student).", true);
+    return false;
+  }
+  try {
+    const { doc, getDoc, setDoc, updateDoc, serverTimestamp } = fb.fsMod;
+    const rawKey = String(studentProfile.uid || studentProfile.studentId || stuEmail)
+      .replace(/[^a-zA-Z0-9_-]/g, "_")
+      .slice(0, 96);
+    const safeDocId = rawKey.startsWith("local_") ? rawKey : `local_${rawKey || Date.now()}`;
+    const ref = doc(fb.db, "users", safeDocId);
+    const snap = await getDoc(ref);
+    const isCreate = !snap.exists();
+    const desiredStatus = accountStatusOverride || studentProfile.accountStatus || "PENDING_VERIFICATION";
+    const desiredVerified = typeof isVerifiedOverride === "boolean" ? isVerifiedOverride : Boolean(studentProfile.isVerified);
+    const basePayload = buildFirestoreUserAccountPayload({
+      uid: safeDocId,
+      studentId: studentProfile.studentId || `ISCEB-2026-${safeDocId.slice(-4).toUpperCase()}`,
+      fullName: studentProfile.fullName || "ISCEB Learner",
+      email: studentProfile.email,
+      photoUrl: studentProfile.photoUrl || "",
+      organization: studentProfile.organization || "",
+      designation: studentProfile.designation || "PGD Candidate",
+      mobileNumber: studentProfile.mobileNumber || "",
+      enrolledProgram: studentProfile.enrolledProgram || GUEST_USER.enrolledProgram,
+      isCreate,
+      serverTimestampToken: serverTimestamp()
+    });
+    const finalPayload = {
+      ...basePayload,
+      accountStatus: desiredStatus,
+      isVerified: desiredVerified,
+      updatedAt: serverTimestamp()
+    };
+    if (isCreate) {
+      finalPayload.createdAt = serverTimestamp();
+      await setDoc(ref, finalPayload);
+    } else {
+      await updateDoc(ref, finalPayload);
+    }
+    if (Array.isArray(state.customStudents)) {
+      state.customStudents = state.customStudents.map((s) => {
+        if (s.id === studentProfile.id || String(s.email || "").trim().toLowerCase() === stuEmail) {
+          return { ...s, uid: safeDocId, accountStatus: desiredStatus, isVerified: desiredVerified };
+        }
+        return s;
+      });
+      saveState();
+    }
+    await fetchCloudRegisteredUsers(false);
+    render();
+    if (!silent) showToast(`${studentProfile.fullName} synced to Cloud — now visible on PC & all admin devices!`);
+    return safeDocId;
+  } catch (err) {
+    if (!silent) showToast(`Cloud student sync failed: ${err?.message || err}`, true);
     return false;
   }
 }
@@ -6549,8 +6626,24 @@ function renderAdminStudentCardItem(stu) {
         <strong>Program:</strong> ${escapeHtml(stu.enrolledProgram || GUEST_USER.enrolledProgram)}
       </div>
       ${
+        stu.source !== "CLOUD"
+          ? `<div style="font-size: 11px; color: #92400E; background: #FEF3C7; border: 1px solid #FCD34D; border-radius: 8px; padding: 6px 8px; margin-top: 6px;">
+              ${
+                ["www.mdnafiulislam@gmail.com", "amirul.islam@isceb.org"].includes(String(stu.email || "").trim().toLowerCase())
+                  ? "Local test record using an Admin email — kept on this device only so it never overwrites your Admin account."
+                  : "Saved on this device only (not yet on PC/Cloud). Tap Sync to Cloud below or have the student sign in with Google."
+              }
+            </div>`
+          : ""
+      }
+      ${
         isStu
           ? `<div style="display: flex; gap: 8px; flex-wrap: wrap; margin-top: 6px;">
+              ${
+                stu.source !== "CLOUD" && !["www.mdnafiulislam@gmail.com", "amirul.islam@isceb.org"].includes(String(stu.email || "").trim().toLowerCase())
+                  ? `<button type="button" class="btn btn-primary btn-sm" data-action="admin-push-local-student-cloud" data-id="${escapeHtml(stu.id || "")}" data-email="${escapeHtml(stu.email || "")}">Sync to Cloud (Show on PC)</button>`
+                  : ""
+              }
               ${
                 !isApproved
                   ? `<button type="button" class="btn btn-gold btn-sm" data-action="admin-approve-student" data-uid="${escapeHtml(stu.uid || "")}" data-id="${escapeHtml(stu.id || "")}" data-email="${escapeHtml(stu.email || "")}" data-name="${escapeHtml(stu.fullName || "")}">Approve Student</button>`
@@ -6734,6 +6827,9 @@ function renderProfile() {
             <button type="submit" class="droplet-submit-btn">
               Submit Registration for Admin Approval
             </button>
+            <div style="font-size: 11px; color: #1E4976; text-align: center; line-height: 1.35;">
+              Tip: Use <strong>Continue with Google Account Sync</strong> above so your registration appears instantly on the Admin PC &amp; all devices.
+            </div>
           </form>
         </div>
       </div>
@@ -7937,6 +8033,15 @@ function setupListeners() {
       fetchCloudRegisteredUsers(true);
     } else if (action === "jump-to-pending-approvals") {
       document.getElementById("adminPendingApprovalsSection")?.scrollIntoView({ behavior: "smooth", block: "start" });
+    } else if (action === "admin-push-local-student-cloud") {
+      const targetId = actBtn.dataset.id || "";
+      const targetEmail = String(actBtn.dataset.email || "").trim().toLowerCase();
+      const stuObj = (state.customStudents || []).find(
+        (s) => (targetId && s.id === targetId) || (targetEmail && String(s.email || "").trim().toLowerCase() === targetEmail)
+      );
+      if (stuObj) {
+        pushLocalStudentToFirestoreByAdmin(stuObj, { silent: false });
+      }
     } else if (action === "admin-approve-student" || action === "admin-reject-student") {
       adminSetStudentApproval({
         uid: actBtn.dataset.uid || "",
@@ -9884,6 +9989,21 @@ async function adminSetStudentApproval({ uid = "", localId = "", email = "", nam
       return;
     } catch (err) {
       showToast(`Updated locally; Firestore sync note: ${err?.message || err}`, true);
+      return;
+    }
+  }
+
+  if (!resolvedUid && cloudUser && isAuthorizedCloudAdminEmail(cloudUser?.email)) {
+    const localMatch = (state.customStudents || []).find(
+      (s) => (localId && s.id === localId) || (normEmail && String(s.email || "").trim().toLowerCase() === normEmail)
+    );
+    const isStuAdminEmail = normEmail === "www.mdnafiulislam@gmail.com" || normEmail === "amirul.islam@isceb.org";
+    if (localMatch && !isStuAdminEmail) {
+      await pushLocalStudentToFirestoreByAdmin(localMatch, {
+        silent: false,
+        accountStatusOverride: nextStatus,
+        isVerifiedOverride: Boolean(approved)
+      });
       return;
     }
   }

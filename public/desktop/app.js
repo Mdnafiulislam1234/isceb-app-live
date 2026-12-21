@@ -908,12 +908,17 @@ async function rehydrateVerifiedAdminSession() {
 const ADMIN_BACKGROUND_AUTO_LOGOUT_MS = 60 * 1000;
 let adminHiddenAtMs = 0;
 
+function clearSensitiveAdminNotices() {
+  lastIssuedSecretNotice = "";
+  lastIssuedOneTimeCodeValue = "";
+}
+
 function autoLogoutAdminOnExit(toastMessage = "") {
   adminHiddenAtMs = 0;
   const hadActiveAdmin = Boolean(verifiedAdminSessionId);
   desktopAdminAuth.clearSession();
   verifiedAdminSessionId = null;
-  lastIssuedSecretNotice = "";
+  clearSensitiveAdminNotices();
   if (hadActiveAdmin) {
     desktopAdminAuthMode = "login";
     resetDesktopAdminOtpState(selectedLoginAdminId);
@@ -6245,11 +6250,6 @@ function renderAdmin() {
               })
               .join("")}
           </div>
-          ${
-            lastIssuedSecretNotice
-              ? `<div style="margin-top: 12px; padding: 10px 12px; background: var(--ok-bg); border: 1px solid #86EFAC; border-radius: 10px; font-size: 12.5px; color: #166534;">${escapeHtml(lastIssuedSecretNotice)}</div>`
-              : ""
-          }
         </div>
 
         <div class="card">
@@ -6475,10 +6475,13 @@ function renderAdmin() {
             : ""
         }
         ${
-          lastIssuedSecretNotice
+          lastIssuedSecretNotice && (!lastIssuedOneTimeCodeValue || user.id === ADMIN_NAFIUL_ID)
             ? `<div style="margin-bottom: 12px; padding: 10px; background: var(--ok-bg); border: 1px solid #86EFAC; border-radius: 10px; font-size: 12px; color: #166534; display: grid; gap: 6px;">
                 <div>${escapeHtml(lastIssuedSecretNotice)}</div>
-                ${lastIssuedOneTimeCodeValue ? `<button type="button" class="btn btn-gold btn-sm" data-action="copy-issued-secret" style="justify-self: start;">Copy One-Time Code</button>` : ""}
+                <div style="display: flex; gap: 8px; flex-wrap: wrap;">
+                  ${lastIssuedOneTimeCodeValue && user.id === ADMIN_NAFIUL_ID ? `<button type="button" class="btn btn-gold btn-sm" data-action="copy-issued-secret">Copy One-Time Code</button>` : ""}
+                  <button type="button" class="btn btn-outline btn-sm" data-action="clear-issued-secret">Clear / Hide</button>
+                </div>
               </div>`
             : ""
         }
@@ -7459,6 +7462,7 @@ function setupListeners() {
     if (isAdminUser()) {
       desktopAdminAuth.clearSession();
       verifiedAdminSessionId = null;
+      clearSensitiveAdminNotices();
     }
     state.activeUserId = picked;
     saveState();
@@ -7977,29 +7981,37 @@ function setupListeners() {
     } else if (action === "admin-logout") {
       desktopAdminAuth.clearSession();
       verifiedAdminSessionId = null;
-      lastIssuedSecretNotice = "";
+      clearSensitiveAdminNotices();
       showToast("Signed out of Administrator workspace.");
       render();
     } else if (action === "generate-coadmin-invite") {
+      if (!isAdminUser() || getActiveUser().id !== ADMIN_NAFIUL_ID) {
+        showToast("Only the signed-in Developer account can generate a One-Time Code.", true);
+        return;
+      }
       const targetId = actBtn.dataset.adminId;
       desktopAdminAuth.generateSecondAdminInvite(targetId, { allowReset: true }).then(async (res) => {
         if (res.ok) {
           lastIssuedOneTimeCodeValue = res.setupToken;
           const synced = await pushAdminOneTimeCodeToFirestore(res.cloudPayload);
-          lastIssuedSecretNotice = `One-Time Code for ${res.targetAdminName}: ${res.setupToken}${synced ? " (Synced to Cloud — valid 24h, single-use)" : " (Saved locally — sign in Google Cloud Sync to share across devices)"}`;
-          showToast(`One-Time Code generated for ${res.targetAdminName}.`);
+          lastIssuedSecretNotice = `Private One-Time Code for ${res.targetAdminName}: ${res.setupToken}${synced ? " (Synced to Cloud — valid 24h, single-use)" : " (Saved locally — sign in Google Cloud Sync to share across devices)"}`;
+          showToast(`One-Time Code generated inside your Developer panel for ${res.targetAdminName}.`);
         } else {
           showToast(res.error, true);
         }
         render();
       });
     } else if (action === "copy-issued-secret") {
-      if (lastIssuedOneTimeCodeValue) {
+      if (isAdminUser() && getActiveUser().id === ADMIN_NAFIUL_ID && lastIssuedOneTimeCodeValue) {
         navigator.clipboard?.writeText(lastIssuedOneTimeCodeValue).then(
-          () => showToast(`Copied One-Time Code: ${lastIssuedOneTimeCodeValue}`),
-          () => showToast(`One-Time Code: ${lastIssuedOneTimeCodeValue}`)
+          () => showToast("One-Time Code copied to clipboard."),
+          () => showToast("Could not auto-copy — copy directly from the box above.", true)
         );
       }
+    } else if (action === "clear-issued-secret") {
+      clearSensitiveAdminNotices();
+      showToast("Security code hidden from screen.");
+      render();
     } else if (action === "verify-dev-one-time-code") {
       const entered = (document.getElementById("deskDevOneTimeCodeInput")?.value || "").trim().toUpperCase();
       devOneTimeCodeState = {
@@ -8119,6 +8131,7 @@ function setupListeners() {
         if (isAdminUser()) {
           desktopAdminAuth.clearSession();
           verifiedAdminSessionId = null;
+          clearSensitiveAdminNotices();
         }
         state.activeUserId = sid;
         saveState();
@@ -8685,7 +8698,7 @@ function setupListeners() {
         const res = await desktopAdminAuth.authenticate(selectedLoginAdminId, pw);
         if (res.ok) {
           verifiedAdminSessionId = res.adminId;
-          lastIssuedSecretNotice = "";
+          clearSensitiveAdminNotices();
           resetDesktopAdminOtpState();
           showToast(res.message);
           if (cloudUser) {

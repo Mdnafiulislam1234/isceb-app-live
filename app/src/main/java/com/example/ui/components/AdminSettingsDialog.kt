@@ -580,7 +580,7 @@ fun AdminSettingsDialog(
                             }
                         }
 
-                        if (!latestInviteNotice.isNullOrBlank()) {
+                        if (activeAdminId == com.example.auth.AdminAuthManager.ADMIN_NAFIUL_ID && !latestInviteNotice.isNullOrBlank()) {
                             Box(
                                 modifier = Modifier
                                     .fillMaxWidth()
@@ -604,7 +604,7 @@ fun AdminSettingsDialog(
                             }
                         }
 
-                        if (!latestInviteNotice.isNullOrBlank() || !latestRecoveryKeyNotice.isNullOrBlank()) {
+                        if ((activeAdminId == com.example.auth.AdminAuthManager.ADMIN_NAFIUL_ID && !latestInviteNotice.isNullOrBlank()) || !latestRecoveryKeyNotice.isNullOrBlank()) {
                             TextButton(onClick = onDismissSecurityNotices) {
                                 Text("Clear Security Notice", fontSize = 10.sp)
                             }

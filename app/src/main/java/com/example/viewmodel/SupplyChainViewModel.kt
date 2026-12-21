@@ -2367,13 +2367,18 @@ class SupplyChainViewModel(application: Application) : AndroidViewModel(applicat
     }
 
     fun generateCoAdminSetupInvite(targetAdminId: String): AdminAuthResult {
+        if (currentUser.value.id != AdminAuthManager.ADMIN_NAFIUL_ID) {
+            val err = AdminAuthResult.Failure("Only the signed-in Developer account can generate a One-Time Code.")
+            showNotification(err.errorMessage, isError = true)
+            return err
+        }
         val result = repository.adminAuthManager.generateSecondAdminSetupInvite(targetAdminId, allowReset = true)
         refreshAdminAuthState()
         when (result) {
             is AdminAuthResult.SetupInviteGenerated -> {
-                val baseMsg = "One-Time Code for ${result.targetAdminName}: ${result.setupToken} (valid 24h, single-use)"
+                val baseMsg = "Private One-Time Code for ${result.targetAdminName}: ${result.setupToken} (valid 24h, single-use)"
                 _latestCoAdminInviteNotice.value = baseMsg
-                showNotification(baseMsg)
+                showNotification("One-Time Code generated. View it inside Developer Admin Settings to share privately.")
                 result.cloudPayload?.let { payload ->
                     val cloudRepo = cloudSyncRepository
                     if (cloudRepo != null) {
@@ -2498,6 +2503,8 @@ class SupplyChainViewModel(application: Application) : AndroidViewModel(applicat
         adminBackgroundedAtMs = 0L
         staffListenerJob?.cancel()
         staffListenerJob = null
+        _latestCoAdminInviteNotice.value = null
+        _latestRecoveryKeyNotice.value = null
         repository.deactivateAdminSession()
         refreshAdminAuthState()
         if (_currentScreen.value is Screen.AdminPanel) {

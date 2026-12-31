@@ -1345,7 +1345,86 @@ button, input, select, textarea {
 }
 
 .cert-sig-space {
-  height: 30px;
+  height: 44px;
+  display: flex;
+  align-items: flex-end;
+  justify-content: center;
+  padding-bottom: 3px;
+}
+
+.cert-sig-img {
+  max-width: 148px;
+  height: 38px;
+  object-fit: contain;
+  display: block;
+}
+
+.cert-sig-pending {
+  font-size: 11px;
+  font-style: italic;
+  color: #9A7B56;
+  font-weight: 600;
+  padding-bottom: 4px;
+}
+
+.cert-status-pill {
+  display: table;
+  margin: 0 auto 10px;
+  padding: 4px 12px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 800;
+  letter-spacing: 0.6px;
+}
+
+.cert-status-pill-pending {
+  background: #FEF3C7;
+  border: 1px solid #F59E0B;
+  color: #92400E;
+}
+
+.cert-status-pill-revoked {
+  background: #FEE2E2;
+  border: 1px solid #EF4444;
+  color: #991B1B;
+}
+
+.dual-sig-summary-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+  margin-bottom: 12px;
+}
+
+.dual-sig-summary-box {
+  padding: 10px 12px;
+  border-radius: 10px;
+  border: 1.5px solid #F59E0B;
+  background: #FFFBEB;
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.dual-sig-summary-box.all-clear {
+  border-color: #86EFAC;
+  background: #F0FDF4;
+}
+
+.dual-sig-cert-card {
+  padding: 12px;
+  border-radius: 12px;
+  border: 1px solid var(--border);
+  background: #FFFFFF;
+  display: grid;
+  gap: 8px;
+}
+
+.dual-sig-cert-card.is-pending {
+  border: 1.5px solid #F59E0B;
+  background: #FFFDF7;
 }
 
 .cert-sig-line {
@@ -1360,6 +1439,12 @@ button, input, select, textarea {
   font-weight: 700;
   font-size: 12px;
   margin-top: 2px;
+}
+
+@media (max-width: 640px) {
+  .dual-sig-summary-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
 }
 
 @media (max-width: 1024px) {

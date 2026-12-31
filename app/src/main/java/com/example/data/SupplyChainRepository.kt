@@ -1538,7 +1538,7 @@ class SupplyChainRepository(
         val finalProjectSubmitted = missingAssignments.isEmpty()
 
         val existing = _issuedCertificates.value.find {
-            it.studentId == studentId && it.status == CertificateStatus.VALID
+            it.studentId == studentId && it.status != CertificateStatus.REVOKED
         }
         val anyExisting = existing ?: _issuedCertificates.value.find { it.studentId == studentId }
 
@@ -1621,7 +1621,13 @@ class SupplyChainRepository(
             completedClassesCount = 48,
             totalRequiredClasses = 48,
             studentCode = active.studentId.ifBlank { "ISCEB-DEMO-001" },
-            verificationUrl = "https://www.isceb.org/verify/$certId"
+            verificationUrl = "https://www.isceb.org/verify/$certId",
+            ceoSigned = true,
+            ceoSignedBy = settings.leftSignerName,
+            ceoSignedAtMs = System.currentTimeMillis(),
+            founderSigned = true,
+            founderSignedBy = settings.authorizedSignerName,
+            founderSignedAtMs = System.currentTimeMillis()
         )
         val file = CertificatePdfGenerator.generateCertificatePdf(context, record)
         return record.copy(filePath = file.absolutePath)
@@ -1632,8 +1638,10 @@ class SupplyChainRepository(
         val settings = _adminSettings.value
         if (!settings.certificatesEnabled) return null
         val eligibility = evaluateCertificateEligibility(studentId)
-        val alreadyValid = _issuedCertificates.value.find { it.studentId == studentId && it.status == CertificateStatus.VALID }
-        if (alreadyValid != null) return alreadyValid
+        val alreadyIssued = _issuedCertificates.value.find {
+            it.studentId == studentId && it.status != CertificateStatus.REVOKED
+        }
+        if (alreadyIssued != null) return alreadyIssued
         if (!eligibility.isEligible) return null
 
         val student = _registeredAccounts.value.find { it.id == studentId }
@@ -1661,17 +1669,21 @@ class SupplyChainRepository(
             institutionName = settings.institutionName,
             officialWebsite = settings.officialWebsite,
             authorizedSigner = "$cleanRightName, $cleanRightTitle",
-            status = CertificateStatus.VALID,
+            status = CertificateStatus.PENDING_SIGNATURES,
             completedClassesCount = eligibility.completedRequiredCount,
             totalRequiredClasses = eligibility.totalRequiredCount,
             studentCode = student.studentId,
-            verificationUrl = "https://www.isceb.org/verify/$certId"
+            verificationUrl = "https://www.isceb.org/verify/$certId",
+            ceoSigned = false,
+            founderSigned = false
         )
 
         val file = CertificatePdfGenerator.generateCertificatePdf(context, record)
         val recordWithFile = record.copy(filePath = file.absolutePath)
 
-        val updatedList = _issuedCertificates.value.filterNot { it.studentId == studentId && it.status == CertificateStatus.VALID } + recordWithFile
+        val updatedList = _issuedCertificates.value.filterNot {
+            it.studentId == studentId && it.status != CertificateStatus.REVOKED
+        } + recordWithFile
         _issuedCertificates.value = updatedList
         persistCertificates(updatedList)
 
@@ -1696,22 +1708,62 @@ class SupplyChainRepository(
             institutionName = settings.institutionName,
             officialWebsite = settings.officialWebsite,
             authorizedSigner = "${settings.authorizedSignerName}, ${settings.authorizedSignerTitle}",
-            status = CertificateStatus.VALID,
+            status = CertificateStatus.PENDING_SIGNATURES,
             completedClassesCount = eligibility.completedRequiredCount,
             totalRequiredClasses = eligibility.totalRequiredCount.coerceAtLeast(1),
             studentCode = student.studentId,
-            verificationUrl = "https://www.isceb.org/verify/$certId"
+            verificationUrl = "https://www.isceb.org/verify/$certId",
+            ceoSigned = false,
+            founderSigned = false
         )
         val file = CertificatePdfGenerator.generateCertificatePdf(context, record)
         val withFile = record.copy(filePath = file.absolutePath)
         val cleaned = _issuedCertificates.value.map { existing ->
-            if (existing.studentId == studentId && existing.status == CertificateStatus.VALID) {
+            if (existing.studentId == studentId && existing.status != CertificateStatus.REVOKED) {
                 existing.copy(status = CertificateStatus.REVOKED, revocationReason = "Superseded: $reason", revocationTimestamp = System.currentTimeMillis())
             } else existing
         } + withFile
         _issuedCertificates.value = cleaned
         persistCertificates(cleaned)
         return withFile
+    }
+
+    fun approveCertificateSignature(
+        certId: String,
+        signatoryRole: String,
+        signerName: String,
+        signerUid: String
+    ): CertificateRecord? {
+        val found = _issuedCertificates.value.find { it.certificateId == certId } ?: return null
+        if (found.status == CertificateStatus.REVOKED) return null
+        val now = System.currentTimeMillis()
+        val updatedBase = when (signatoryRole.uppercase(Locale.US)) {
+            "CEO", "LEFT" -> found.copy(
+                ceoSigned = true,
+                ceoSignedBy = signerName.ifBlank { _adminSettings.value.leftSignerName },
+                ceoSignedUid = signerUid,
+                ceoSignedAtMs = now
+            )
+            "FOUNDER", "RIGHT" -> found.copy(
+                founderSigned = true,
+                founderSignedBy = signerName.ifBlank { _adminSettings.value.authorizedSignerName },
+                founderSignedUid = signerUid,
+                founderSignedAtMs = now
+            )
+            else -> return null
+        }
+        val resolvedStatus = when {
+            updatedBase.ceoSigned && updatedBase.founderSigned -> CertificateStatus.VALID
+            updatedBase.ceoSigned || updatedBase.founderSigned -> CertificateStatus.PARTIALLY_SIGNED
+            else -> CertificateStatus.PENDING_SIGNATURES
+        }
+        val withStatus = updatedBase.copy(status = resolvedStatus)
+        val regeneratedFile = CertificatePdfGenerator.generateCertificatePdf(context, withStatus)
+        val finalRecord = withStatus.copy(filePath = regeneratedFile.absolutePath)
+        val updatedList = _issuedCertificates.value.map { if (it.certificateId == certId) finalRecord else it }
+        _issuedCertificates.value = updatedList
+        persistCertificates(updatedList)
+        return finalRecord
     }
 
     fun verifyCertificateById(certId: String): CertificateRecord? {
@@ -1736,8 +1788,13 @@ class SupplyChainRepository(
 
     fun reinstateCertificate(certId: String): Boolean {
         val found = _issuedCertificates.value.find { it.certificateId == certId } ?: return false
+        val restoredStatus = when {
+            found.ceoSigned && found.founderSigned -> CertificateStatus.VALID
+            found.ceoSigned || found.founderSigned -> CertificateStatus.PARTIALLY_SIGNED
+            else -> CertificateStatus.PENDING_SIGNATURES
+        }
         val updated = found.copy(
-            status = CertificateStatus.VALID,
+            status = restoredStatus,
             revocationReason = null,
             revocationTimestamp = null
         )
@@ -3097,6 +3154,14 @@ class SupplyChainRepository(
                 cert.filePath?.let { put("filePath", it) }
                 put("studentCode", cert.studentCode)
                 put("verificationUrl", cert.verificationUrl)
+                put("ceoSigned", cert.ceoSigned)
+                put("ceoSignedBy", cert.ceoSignedBy)
+                put("ceoSignedUid", cert.ceoSignedUid)
+                put("ceoSignedAtMs", cert.ceoSignedAtMs)
+                put("founderSigned", cert.founderSigned)
+                put("founderSignedBy", cert.founderSignedBy)
+                put("founderSignedUid", cert.founderSignedUid)
+                put("founderSignedAtMs", cert.founderSignedAtMs)
             }
             arr.put(obj)
         }
@@ -3109,6 +3174,11 @@ class SupplyChainRepository(
         for (i in 0 until arr.length()) {
             val obj = arr.getJSONObject(i)
             val certId = obj.getString("certificateId")
+            val parsedStatus = try {
+                CertificateStatus.valueOf(obj.optString("status", CertificateStatus.PENDING_SIGNATURES.name))
+            } catch (_: Exception) {
+                CertificateStatus.PENDING_SIGNATURES
+            }
             list.add(
                 CertificateRecord(
                     certificateId = certId,
@@ -3120,14 +3190,22 @@ class SupplyChainRepository(
                     institutionName = obj.getString("institutionName"),
                     officialWebsite = obj.optString("officialWebsite", "www.isceb.org"),
                     authorizedSigner = obj.getString("authorizedSigner"),
-                    status = CertificateStatus.valueOf(obj.optString("status", CertificateStatus.VALID.name)),
+                    status = parsedStatus,
                     revocationReason = if (obj.has("revocationReason")) obj.getString("revocationReason") else null,
                     revocationTimestamp = if (obj.has("revocationTimestamp")) obj.getLong("revocationTimestamp") else null,
                     completedClassesCount = obj.optInt("completedClassesCount", 48),
                     totalRequiredClasses = obj.optInt("totalRequiredClasses", 48),
                     filePath = if (obj.has("filePath")) obj.getString("filePath") else null,
                     studentCode = obj.optString("studentCode", ""),
-                    verificationUrl = obj.optString("verificationUrl", "https://www.isceb.org/verify/$certId")
+                    verificationUrl = obj.optString("verificationUrl", "https://www.isceb.org/verify/$certId"),
+                    ceoSigned = obj.optBoolean("ceoSigned", parsedStatus == CertificateStatus.VALID),
+                    ceoSignedBy = obj.optString("ceoSignedBy", ""),
+                    ceoSignedUid = obj.optString("ceoSignedUid", ""),
+                    ceoSignedAtMs = obj.optLong("ceoSignedAtMs", 0L),
+                    founderSigned = obj.optBoolean("founderSigned", parsedStatus == CertificateStatus.VALID),
+                    founderSignedBy = obj.optString("founderSignedBy", ""),
+                    founderSignedUid = obj.optString("founderSignedUid", ""),
+                    founderSignedAtMs = obj.optLong("founderSignedAtMs", 0L)
                 )
             )
         }

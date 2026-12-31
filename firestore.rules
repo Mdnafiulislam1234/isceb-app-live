@@ -230,7 +230,15 @@ service cloud.firestore {
              data.institutionName is string && data.institutionName.size() >= 1 && data.institutionName.size() <= 200 &&
              data.officialWebsite is string && data.officialWebsite.size() >= 1 && data.officialWebsite.size() <= 200 &&
              data.authorizedSigner is string && data.authorizedSigner.size() >= 1 && data.authorizedSigner.size() <= 300 &&
-             data.status is string && data.status in ['VALID', 'REVOKED'] &&
+             data.status is string && data.status in ['PENDING_SIGNATURES', 'PARTIALLY_SIGNED', 'VALID', 'REVOKED'] &&
+             (!('ceoSigned' in data) || data.ceoSigned is bool) &&
+             (!('ceoSignedBy' in data) || data.ceoSignedBy == null || (data.ceoSignedBy is string && data.ceoSignedBy.size() <= 160)) &&
+             (!('ceoSignedUid' in data) || data.ceoSignedUid == null || (data.ceoSignedUid is string && data.ceoSignedUid.size() <= 128)) &&
+             (!('ceoSignedAtMs' in data) || data.ceoSignedAtMs == null || (data.ceoSignedAtMs is int && data.ceoSignedAtMs >= 0)) &&
+             (!('founderSigned' in data) || data.founderSigned is bool) &&
+             (!('founderSignedBy' in data) || data.founderSignedBy == null || (data.founderSignedBy is string && data.founderSignedBy.size() <= 160)) &&
+             (!('founderSignedUid' in data) || data.founderSignedUid == null || (data.founderSignedUid is string && data.founderSignedUid.size() <= 128)) &&
+             (!('founderSignedAtMs' in data) || data.founderSignedAtMs == null || (data.founderSignedAtMs is int && data.founderSignedAtMs >= 0)) &&
              (!('revocationReason' in data) || data.revocationReason == null || (data.revocationReason is string && data.revocationReason.size() <= 500)) &&
              (!('revocationTimestamp' in data) || data.revocationTimestamp == null || (data.revocationTimestamp is int && data.revocationTimestamp >= 0)) &&
              data.completedClassesCount is int && data.completedClassesCount >= 0 && data.completedClassesCount <= 500 &&
@@ -411,7 +419,14 @@ service cloud.firestore {
                        ((request.auth.uid == userId && isApprovedStudent()) || isAdmin()) &&
                        incoming().studentId == userId &&
                        incoming().certificateId == certificateId &&
-                       incoming().status == 'VALID' &&
+                       (
+                         (
+                           incoming().status == 'PENDING_SIGNATURES' &&
+                           (!('ceoSigned' in incoming()) || incoming().ceoSigned == false) &&
+                           (!('founderSigned' in incoming()) || incoming().founderSigned == false)
+                         ) ||
+                         (isAdmin() && incoming().status in ['PENDING_SIGNATURES', 'PARTIALLY_SIGNED', 'VALID'])
+                       ) &&
                        (!('revocationReason' in incoming()) || incoming().revocationReason == null) &&
                        (!('revocationTimestamp' in incoming()) || incoming().revocationTimestamp == null) &&
                        isValidCertificate(incoming());
@@ -432,7 +447,14 @@ service cloud.firestore {
                        isValidId(certificateId) &&
                        incoming().certificateId == certificateId &&
                        ((incoming().studentId == request.auth.uid && isApprovedStudent()) || isAdmin()) &&
-                       incoming().status == 'VALID' &&
+                       (
+                         (
+                           incoming().status == 'PENDING_SIGNATURES' &&
+                           (!('ceoSigned' in incoming()) || incoming().ceoSigned == false) &&
+                           (!('founderSigned' in incoming()) || incoming().founderSigned == false)
+                         ) ||
+                         (isAdmin() && incoming().status in ['PENDING_SIGNATURES', 'PARTIALLY_SIGNED', 'VALID'])
+                       ) &&
                        (!('revocationReason' in incoming()) || incoming().revocationReason == null) &&
                        (!('revocationTimestamp' in incoming()) || incoming().revocationTimestamp == null) &&
                        isValidCertificate(incoming());
@@ -443,7 +465,9 @@ service cloud.firestore {
                        incoming().studentId == existing().studentId &&
                        incoming().createdAt == existing().createdAt &&
                        incoming().diff(existing()).affectedKeys().hasOnly([
-                         'status', 'revocationReason', 'revocationTimestamp', 'updatedAt'
+                         'status', 'ceoSigned', 'ceoSignedBy', 'ceoSignedUid', 'ceoSignedAtMs',
+                         'founderSigned', 'founderSignedBy', 'founderSignedUid', 'founderSignedAtMs',
+                         'revocationReason', 'revocationTimestamp', 'updatedAt'
                        ]);
       allow delete: if false;
     }

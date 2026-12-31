@@ -682,7 +682,15 @@ class CloudSyncRepository(
                 put("institutionName", record.institutionName.take(200))
                 put("officialWebsite", record.officialWebsite.take(200))
                 put("authorizedSigner", record.authorizedSigner.take(300))
-                put("status", CertificateStatus.VALID.name)
+                put("status", record.status.name)
+                put("ceoSigned", record.ceoSigned)
+                put("ceoSignedBy", record.ceoSignedBy.take(160))
+                put("ceoSignedUid", record.ceoSignedUid.take(128))
+                put("ceoSignedAtMs", record.ceoSignedAtMs)
+                put("founderSigned", record.founderSigned)
+                put("founderSignedBy", record.founderSignedBy.take(160))
+                put("founderSignedUid", record.founderSignedUid.take(128))
+                put("founderSignedAtMs", record.founderSignedAtMs)
                 put("completedClassesCount", record.completedClassesCount.coerceAtLeast(0).toLong())
                 put("totalRequiredClasses", record.totalRequiredClasses.coerceAtLeast(1).toLong())
                 put("verificationUrl", record.verificationUrl.take(500))
@@ -694,6 +702,38 @@ class CloudSyncRepository(
             }
             if (!userCertRef.get().await().exists()) {
                 userCertRef.set(payload).await()
+            }
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.WRITE, globalRef.path)
+            Result.failure(e)
+        }
+    }
+
+    suspend fun updateCertificateApprovalInCloud(record: CertificateRecord): Result<Unit> {
+        requireUserId()
+        val safeCertId = sanitizeFirestoreId(record.certificateId)
+        val safeStudentUid = sanitizeFirestoreId(record.studentId)
+        val globalRef = db.collection(COLLECTION_CERTIFICATES).document(safeCertId)
+        val userCertRef = db.collection(COLLECTION_USERS).document(safeStudentUid).collection(COLLECTION_CERTIFICATES).document(safeCertId)
+        return try {
+            val updateMap = mutableMapOf<String, Any?>(
+                "status" to record.status.name,
+                "ceoSigned" to record.ceoSigned,
+                "ceoSignedBy" to record.ceoSignedBy.take(160),
+                "ceoSignedUid" to record.ceoSignedUid.take(128),
+                "ceoSignedAtMs" to record.ceoSignedAtMs,
+                "founderSigned" to record.founderSigned,
+                "founderSignedBy" to record.founderSignedBy.take(160),
+                "founderSignedUid" to record.founderSignedUid.take(128),
+                "founderSignedAtMs" to record.founderSignedAtMs,
+                "updatedAt" to FieldValue.serverTimestamp()
+            )
+            globalRef.update(updateMap).await()
+            if (userCertRef.get().await().exists()) {
+                userCertRef.update(updateMap).await()
             }
             Result.success(Unit)
         } catch (e: CancellationException) {
@@ -1674,7 +1714,15 @@ class CloudSyncRepository(
             completedClassesCount = (doc.getLong("completedClassesCount") ?: 0L).toInt(),
             totalRequiredClasses = (doc.getLong("totalRequiredClasses") ?: 48L).toInt(),
             studentCode = doc.getString("studentCode") ?: "",
-            verificationUrl = doc.getString("verificationUrl") ?: "https://www.isceb.org/verify/$certId"
+            verificationUrl = doc.getString("verificationUrl") ?: "https://www.isceb.org/verify/$certId",
+            ceoSigned = doc.getBoolean("ceoSigned") ?: (status == CertificateStatus.VALID),
+            ceoSignedBy = doc.getString("ceoSignedBy") ?: "",
+            ceoSignedUid = doc.getString("ceoSignedUid") ?: "",
+            ceoSignedAtMs = doc.getLong("ceoSignedAtMs") ?: 0L,
+            founderSigned = doc.getBoolean("founderSigned") ?: (status == CertificateStatus.VALID),
+            founderSignedBy = doc.getString("founderSignedBy") ?: "",
+            founderSignedUid = doc.getString("founderSignedUid") ?: "",
+            founderSignedAtMs = doc.getLong("founderSignedAtMs") ?: 0L
         )
     }
 

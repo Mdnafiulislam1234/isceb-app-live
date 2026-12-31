@@ -291,6 +291,8 @@ let cloudUser = null;
 let cloudRegisteredUsers = [];
 let cloudUsersLoadedAt = 0;
 let cloudUsersAccessNote = "";
+let cloudCertificatesList = [];
+let cloudCertificatesLoadedAt = 0;
 let adminStudentSearch = "";
 let firebaseModules = null;
 let firebaseInitPromise = null;
@@ -2125,7 +2127,28 @@ function startLiveCloudListeners(fb) {
       },
       () => {}
     );
-    liveCloudUnsubscribers.push(unsubManifest, unsubCatalog, unsubDiscussions, unsubReplies, unsubOwnUser);
+    const unsubOwnCerts = onSnapshot(
+      collection(fb.db, "users", cloudUser.uid, "certificates"),
+      (qs) => {
+        if (qs.empty) return;
+        const active = getActiveUser();
+        if (!active || active.id === GUEST_USER.id) return;
+        let latest = null;
+        qs.docs.forEach((d) => {
+          const norm = normalizeCertificateRecord({ ...d.data(), certificateId: d.id });
+          if (!latest || (norm.issueTimestamp || 0) >= (latest.issueTimestamp || 0)) {
+            latest = norm;
+          }
+        });
+        if (latest) {
+          state.certificatesByUser[active.id] = latest;
+          saveState();
+          if (state.currentView === "learning" || state.currentView === "profile") render();
+        }
+      },
+      () => {}
+    );
+    liveCloudUnsubscribers.push(unsubManifest, unsubCatalog, unsubDiscussions, unsubReplies, unsubOwnUser, unsubOwnCerts);
   } catch (_) {}
 }
 
@@ -2683,6 +2706,7 @@ async function fetchCloudRegisteredUsers(showResultToast = false) {
     cloudRegisteredUsers = rows;
     cloudUsersLoadedAt = Date.now();
     cloudUsersAccessNote = "";
+    await fetchCloudCertificates(false).catch(() => {});
     if (showResultToast) {
       const studentCount = rows.filter((r) => r.role === "STUDENT").length;
       showToast(`Loaded ${studentCount} registered student(s) & live learning reports from Firestore.`);
@@ -2694,6 +2718,348 @@ async function fetchCloudRegisteredUsers(showResultToast = false) {
     if (showResultToast) showToast(cloudUsersAccessNote, true);
     return [];
   }
+}
+
+function normalizeCertificateRecord(raw = {}) {
+  if (!raw || typeof raw !== "object") return null;
+  const serial = String(raw.serial || raw.certificateId || "").trim();
+  const isDemo = Boolean(raw.isDemo);
+  const rawStatus = String(raw.status || "").toUpperCase();
+  const hasExplicitFlags = typeof raw.ceoSigned === "boolean" || typeof raw.founderSigned === "boolean";
+  const ceoSigned = isDemo ? true : (typeof raw.ceoSigned === "boolean" ? raw.ceoSigned : (!hasExplicitFlags && rawStatus === "VALID"));
+  const founderSigned = isDemo ? true : (typeof raw.founderSigned === "boolean" ? raw.founderSigned : (!hasExplicitFlags && rawStatus === "VALID"));
+  const signatureCount = (ceoSigned ? 1 : 0) + (founderSigned ? 1 : 0);
+  let status = rawStatus;
+  if (isDemo) {
+    status = "VALID";
+  } else if (status !== "REVOKED") {
+    status = signatureCount === 2 ? "VALID" : signatureCount === 1 ? "PARTIALLY_SIGNED" : "PENDING_SIGNATURES";
+  }
+  return {
+    serial,
+    certificateId: serial,
+    studentUid: String(raw.studentUid || raw.studentId || ""),
+    studentId: String(raw.studentCode || raw.studentId || ""),
+    studentCode: String(raw.studentCode || raw.studentId || ""),
+    recipientName: String(raw.recipientName || raw.studentName || "ISCEB Candidate"),
+    studentName: String(raw.studentName || raw.recipientName || "ISCEB Candidate"),
+    courseTitle: String(raw.courseTitle || "Post Graduate Diploma (PGD) in Supply Chain Management (SCM)"),
+    issuedDate: String(raw.issuedDate || raw.issueDate || new Date().toISOString().slice(0, 10)),
+    issueDate: String(raw.issueDate || raw.issuedDate || new Date().toISOString().slice(0, 10)),
+    issueTimestamp: Number(raw.issueTimestamp || Date.now()),
+    institutionName: String(raw.institutionName || "Institute of Supply Chain Excellence Bangladesh (ISCEB)"),
+    officialWebsite: String(raw.officialWebsite || "https://mdnafiulislam1234.github.io/isceb-app-live/"),
+    authorizedSigner: String(raw.authorizedSigner || "Hasina Akter Khan & Md. Amirul Islam"),
+    completedClassesCount: Number(raw.completedClassesCount || 48),
+    totalRequiredClasses: Number(raw.totalRequiredClasses || 48),
+    status,
+    ceoSigned,
+    ceoSignedBy: String(raw.ceoSignedBy || ""),
+    ceoSignedUid: String(raw.ceoSignedUid || ""),
+    ceoSignedAtMs: Number(raw.ceoSignedAtMs || 0),
+    founderSigned,
+    founderSignedBy: String(raw.founderSignedBy || ""),
+    founderSignedUid: String(raw.founderSignedUid || ""),
+    founderSignedAtMs: Number(raw.founderSignedAtMs || 0),
+    revocationReason: raw.revocationReason || null,
+    revocationTimestamp: raw.revocationTimestamp || null,
+    signatureCount,
+    isFullySigned: status === "VALID" && ceoSigned && founderSigned,
+    isDemo,
+    source: raw.source || "LOCAL"
+  };
+}
+
+function getMergedCertificatesForAdmin() {
+  const bySerial = new Map();
+  for (const raw of cloudCertificatesList || []) {
+    const norm = normalizeCertificateRecord({ ...raw, source: "CLOUD" });
+    if (norm && norm.serial) bySerial.set(norm.serial, norm);
+  }
+  for (const raw of Object.values(state.certificatesByUser || {})) {
+    const norm = normalizeCertificateRecord(raw);
+    if (!norm || !norm.serial) continue;
+    if (!bySerial.has(norm.serial)) {
+      bySerial.set(norm.serial, norm);
+    }
+  }
+  return Array.from(bySerial.values()).sort((a, b) => {
+    const rank = (c) => (c.status === "PENDING_SIGNATURES" ? 0 : c.status === "PARTIALLY_SIGNED" ? 1 : c.status === "VALID" ? 2 : 3);
+    const diff = rank(a) - rank(b);
+    return diff !== 0 ? diff : (b.issueTimestamp || 0) - (a.issueTimestamp || 0);
+  });
+}
+
+async function fetchCloudCertificates(showResultToast = false) {
+  const fb = await initFirebaseSdk();
+  if (!fb || !cloudUser) {
+    if (showResultToast) showToast("Sign in with Google first to load cloud certificates.", true);
+    return [];
+  }
+  try {
+    const { collection, getDocs } = fb.fsMod;
+    const snap = await getDocs(collection(fb.db, "certificates"));
+    const rows = snap.docs
+      .map((d) => normalizeCertificateRecord({ ...(d.data() || {}), certificateId: d.id, source: "CLOUD" }))
+      .filter(Boolean);
+    cloudCertificatesList = rows;
+    cloudCertificatesLoadedAt = Date.now();
+    if (showResultToast) {
+      const pendingCount = rows.filter((c) => c.status !== "VALID" && c.status !== "REVOKED").length;
+      showToast(`Loaded ${rows.length} cloud certificate(s) (${pendingCount} awaiting signatures).`);
+    }
+    return rows;
+  } catch (err) {
+    if (showResultToast) showToast("Admin Google account required to load cloud certificate queue.", true);
+    return [];
+  }
+}
+
+async function pushCertificateToFirestore(cert) {
+  const fb = await initFirebaseSdk();
+  if (!fb || !cloudUser || !cert) return false;
+  const norm = normalizeCertificateRecord(cert);
+  if (!norm || !norm.serial || norm.isDemo) return false;
+  try {
+    const { doc, setDoc, serverTimestamp } = fb.fsMod;
+    const studentUid = cloudUser.uid;
+    const payload = {
+      certificateId: norm.serial,
+      studentId: studentUid,
+      studentCode: norm.studentCode || "",
+      studentName: norm.recipientName,
+      courseTitle: norm.courseTitle,
+      issueDate: norm.issuedDate,
+      issueTimestamp: norm.issueTimestamp,
+      institutionName: norm.institutionName,
+      officialWebsite: norm.officialWebsite,
+      authorizedSigner: norm.authorizedSigner,
+      status: "PENDING_SIGNATURES",
+      ceoSigned: false,
+      ceoSignedBy: "",
+      ceoSignedUid: "",
+      ceoSignedAtMs: 0,
+      founderSigned: false,
+      founderSignedBy: "",
+      founderSignedUid: "",
+      founderSignedAtMs: 0,
+      revocationReason: null,
+      revocationTimestamp: null,
+      completedClassesCount: norm.completedClassesCount,
+      totalRequiredClasses: norm.totalRequiredClasses,
+      verificationUrl: norm.officialWebsite,
+      createdAt: serverTimestamp(),
+      updatedAt: serverTimestamp()
+    };
+    await setDoc(doc(fb.db, "users", studentUid, "certificates", norm.serial), payload);
+    await setDoc(doc(fb.db, "certificates", norm.serial), payload);
+    return true;
+  } catch (err) {
+    return false;
+  }
+}
+
+async function updateCertificateApprovalInFirestore(normCert) {
+  const fb = await initFirebaseSdk();
+  if (!fb || !cloudUser || !normCert || !normCert.serial) return false;
+  try {
+    const { doc, updateDoc, serverTimestamp } = fb.fsMod;
+    const patch = {
+      status: normCert.status,
+      ceoSigned: Boolean(normCert.ceoSigned),
+      ceoSignedBy: normCert.ceoSignedBy || "",
+      ceoSignedUid: normCert.ceoSignedUid || "",
+      ceoSignedAtMs: Number(normCert.ceoSignedAtMs || 0),
+      founderSigned: Boolean(normCert.founderSigned),
+      founderSignedBy: normCert.founderSignedBy || "",
+      founderSignedUid: normCert.founderSignedUid || "",
+      founderSignedAtMs: Number(normCert.founderSignedAtMs || 0),
+      revocationReason: normCert.revocationReason || null,
+      revocationTimestamp: normCert.revocationTimestamp || null,
+      updatedAt: serverTimestamp()
+    };
+    await updateDoc(doc(fb.db, "certificates", normCert.serial), patch);
+    if (normCert.studentUid) {
+      await updateDoc(doc(fb.db, "users", normCert.studentUid, "certificates", normCert.serial), patch).catch(() => {});
+    }
+    return true;
+  } catch (err) {
+    return false;
+  }
+}
+
+async function approveCertificateSignatureByAdmin(serial, signatoryRole) {
+  if (!isAdminUser()) {
+    showToast("Admin sign-in required to approve certificate signatures.", true);
+    return;
+  }
+  const activeAdmin = getActiveUser();
+  const target = getMergedCertificatesForAdmin().find((c) => c.serial === serial);
+  if (!target) {
+    showToast("Certificate record not found.", true);
+    return;
+  }
+  if (target.status === "REVOKED") {
+    showToast("Reinstate this certificate before adding signatures.", true);
+    return;
+  }
+  const nowMs = Date.now();
+  const next = { ...target };
+  const isCeo = signatoryRole === "CEO";
+  const signerDisplay = isCeo
+    ? (state.settings.leftSignerName || "Hasina Akter Khan")
+    : (state.settings.authorizedSignerName || "Md. Amirul Islam");
+  const signerUid = cloudUser?.uid || activeAdmin.id || "";
+  if (isCeo) {
+    next.ceoSigned = true;
+    next.ceoSignedBy = signerDisplay;
+    next.ceoSignedUid = signerUid;
+    next.ceoSignedAtMs = nowMs;
+  } else {
+    next.founderSigned = true;
+    next.founderSignedBy = signerDisplay;
+    next.founderSignedUid = signerUid;
+    next.founderSignedAtMs = nowMs;
+  }
+  const normalized = normalizeCertificateRecord(next);
+
+  const cloudIdx = cloudCertificatesList.findIndex((c) => c.serial === serial);
+  if (cloudIdx >= 0) {
+    cloudCertificatesList[cloudIdx] = { ...normalized, source: "CLOUD" };
+  }
+  Object.keys(state.certificatesByUser || {}).forEach((uid) => {
+    if ((state.certificatesByUser[uid]?.serial || state.certificatesByUser[uid]?.certificateId) === serial) {
+      state.certificatesByUser[uid] = normalized;
+    }
+  });
+  saveState();
+
+  const synced = cloudUser ? await updateCertificateApprovalInFirestore(normalized) : false;
+  const statusMsg = normalized.isFullySigned
+    ? `${isCeo ? "CEO" : "Founder"} signature added — Certificate ${serial} is now VALID (2/2 signed)!`
+    : `${isCeo ? "CEO" : "Founder"} signature added (1/2) — awaiting ${isCeo ? "Founder" : "CEO"} approval.`;
+  showToast(`${statusMsg}${synced ? " (Synced to Cloud)" : ""}`);
+  render();
+}
+
+async function toggleCertificateRevokeByAdmin(serial) {
+  if (!isAdminUser()) {
+    showToast("Admin sign-in required.", true);
+    return;
+  }
+  const target = getMergedCertificatesForAdmin().find((c) => c.serial === serial);
+  if (!target) return;
+  const next = { ...target };
+  if (next.status === "REVOKED") {
+    next.status = "";
+    next.revocationReason = null;
+    next.revocationTimestamp = null;
+  } else {
+    next.status = "REVOKED";
+    next.revocationReason = "Admin verification hold";
+    next.revocationTimestamp = Date.now();
+  }
+  const normalized = normalizeCertificateRecord(next);
+  const cloudIdx = cloudCertificatesList.findIndex((c) => c.serial === serial);
+  if (cloudIdx >= 0) cloudCertificatesList[cloudIdx] = { ...normalized, source: "CLOUD" };
+  Object.keys(state.certificatesByUser || {}).forEach((uid) => {
+    if ((state.certificatesByUser[uid]?.serial || state.certificatesByUser[uid]?.certificateId) === serial) {
+      state.certificatesByUser[uid] = normalized;
+    }
+  });
+  saveState();
+  if (cloudUser) await updateCertificateApprovalInFirestore(normalized);
+  showToast(normalized.status === "REVOKED" ? `Certificate ${serial} revoked.` : `Certificate ${serial} reinstated (${normalized.status}).`);
+  render();
+}
+
+function renderAdminDualSignatureQueueCard() {
+  const certs = getMergedCertificatesForAdmin();
+  const ceoPendingCount = certs.filter((c) => c.status !== "REVOKED" && !c.ceoSigned).length;
+  const founderPendingCount = certs.filter((c) => c.status !== "REVOKED" && !c.founderSigned).length;
+  const leftName = state.settings.leftSignerName || "Hasina Akter Khan";
+  const leftTitle = state.settings.leftSignerTitle || "Chairman & CEO";
+  const rightName = state.settings.authorizedSignerName || "Md. Amirul Islam";
+  const rightTitle = state.settings.authorizedSignerTitle || "Founder of ISCEB";
+
+  return `
+    <div class="card" id="adminCertApprovalsSection" style="margin-bottom: 16px;">
+      <div class="flex-header-between" style="margin-bottom: 10px;">
+        <div>
+          <span class="badge ${ceoPendingCount + founderPendingCount > 0 ? "badge-warn" : "badge-ok"}">
+            DUAL-SIGNATURE APPROVALS (${ceoPendingCount + founderPendingCount} PENDING)
+          </span>
+          <h3 style="margin: 6px 0 2px; color: var(--navy);">Certificate Signature Notifications &amp; Queue</h3>
+          <p style="margin: 0; font-size: 12px; color: var(--muted);">
+            Newly generated student certificates start unsigned. Both CEO &amp; Founder must approve before a certificate becomes VALID (2/2). Temporary placeholder signatures are active until official PNGs are supplied.
+          </p>
+        </div>
+        <button type="button" class="btn btn-outline btn-sm" data-action="refresh-cloud-certs">Refresh Cloud Certificates</button>
+      </div>
+
+      <div class="dual-sig-summary-grid">
+        <div class="dual-sig-summary-box ${ceoPendingCount === 0 ? "all-clear" : ""}">
+          <div>
+            <div style="font-size: 12.5px; font-weight: 800; color: var(--navy);">${escapeHtml(leftName)}</div>
+            <div style="font-size: 11px; color: var(--muted);">${escapeHtml(leftTitle)}</div>
+          </div>
+          <span class="badge ${ceoPendingCount > 0 ? "badge-warn" : "badge-ok"}">${ceoPendingCount > 0 ? `${ceoPendingCount} Pending` : "All Signed"}</span>
+        </div>
+        <div class="dual-sig-summary-box ${founderPendingCount === 0 ? "all-clear" : ""}">
+          <div>
+            <div style="font-size: 12.5px; font-weight: 800; color: var(--navy);">${escapeHtml(rightName)}</div>
+            <div style="font-size: 11px; color: var(--muted);">${escapeHtml(rightTitle)}</div>
+          </div>
+          <span class="badge ${founderPendingCount > 0 ? "badge-warn" : "badge-ok"}">${founderPendingCount > 0 ? `${founderPendingCount} Pending` : "All Signed"}</span>
+        </div>
+      </div>
+
+      ${
+        certs.length === 0
+          ? `<div style="font-size: 12.5px; color: var(--muted); padding: 10px 12px; border-radius: 10px; background: #F8FAFC; border: 1px dashed #CBD5E1;">
+              No student certificates generated yet. When a student completes all lectures, exams, and assignments, their unsigned certificate notification will appear here automatically.
+            </div>`
+          : `<div style="display: grid; gap: 10px;">
+              ${certs.map((c) => {
+                const isPending = c.status === "PENDING_SIGNATURES" || c.status === "PARTIALLY_SIGNED";
+                const pillClass = c.status === "VALID" ? "badge-ok" : c.status === "REVOKED" ? "badge-err" : "badge-warn";
+                const pillText = c.status === "VALID"
+                  ? "VALID (2/2)"
+                  : c.status === "REVOKED"
+                    ? "REVOKED"
+                    : c.status === "PARTIALLY_SIGNED"
+                      ? "PARTIAL (1/2)"
+                      : "PENDING (0/2)";
+                return `
+                  <div class="dual-sig-cert-card ${isPending ? "is-pending" : ""}">
+                    <div class="flex-header-between" style="align-items: flex-start;">
+                      <div>
+                        <div style="font-weight: 800; color: var(--navy); font-size: 14px;">${escapeHtml(c.recipientName)}</div>
+                        <div style="font-size: 11.5px; color: var(--muted);">
+                          <strong>${escapeHtml(c.serial)}</strong> • Issued ${escapeHtml(c.issuedDate)}${c.studentCode ? ` • ID: ${escapeHtml(c.studentCode)}` : ""}
+                        </div>
+                      </div>
+                      <div style="display: flex; gap: 6px; flex-wrap: wrap;">
+                        <span class="badge ${c.source === "CLOUD" ? "badge-navy" : "badge-warn"}">${escapeHtml(c.source === "CLOUD" ? "Cloud" : "Local")}</span>
+                        <span class="badge ${pillClass}">${pillText}</span>
+                      </div>
+                    </div>
+                    <div style="display: flex; gap: 8px; flex-wrap: wrap; align-items: center;">
+                      <span class="badge ${c.ceoSigned ? "badge-ok" : "badge-warn"}">CEO: ${c.ceoSigned ? "Signed ✓" : "Pending"}</span>
+                      <span class="badge ${c.founderSigned ? "badge-ok" : "badge-warn"}">Founder: ${c.founderSigned ? "Signed ✓" : "Pending"}</span>
+                    </div>
+                    <div style="display: flex; gap: 8px; flex-wrap: wrap;">
+                      ${!c.ceoSigned && c.status !== "REVOKED" ? `<button type="button" class="btn btn-primary btn-sm" data-action="admin-sign-cert-ceo" data-serial="${escapeHtml(c.serial)}">Approve &amp; Sign (CEO)</button>` : ""}
+                      ${!c.founderSigned && c.status !== "REVOKED" ? `<button type="button" class="btn btn-gold btn-sm" data-action="admin-sign-cert-founder" data-serial="${escapeHtml(c.serial)}">Approve &amp; Sign (Founder)</button>` : ""}
+                      <button type="button" class="btn btn-outline btn-sm" data-action="admin-toggle-cert-revoke" data-serial="${escapeHtml(c.serial)}">${c.status === "REVOKED" ? "Reinstate" : "Revoke"}</button>
+                    </div>
+                  </div>
+                `;
+              }).join("")}
+            </div>`
+      }
+    </div>
+  `;
 }
 
 async function signInWithGoogleCloud() {
@@ -4523,11 +4889,73 @@ function buildSinglePageLandscapeVectorPdf({
     topCursor += 17;
   }
 
-  // 9. Symmetrical 3-Column Vector Signatories
+  // 9. Symmetrical 3-Column Vector Signatories (Gated by Dual-Signature Approval)
+  const normCert = normalizeCertificateRecord(certRecord);
+  const showCeoSig = Boolean(certRecord.isDemo || normCert?.ceoSigned);
+  const showFounderSig = Boolean(certRecord.isDemo || normCert?.founderSigned);
   const sigTopY = pageH - 89;
   const leftX = 175;
   const rightX = pageW - 175;
   const sigPdfY = pdfY(sigTopY);
+
+  const drawPlaceholderSigCurves = (centerX, role) => {
+    const scaleX = 114 / 180;
+    const scaleY = 34 / 56;
+    const ox = centerX - (180 * scaleX) / 2;
+    const topY = sigPdfY + 3 + 56 * scaleY;
+    const px = (x) => (ox + x * scaleX).toFixed(2);
+    const py = (y) => (topY - y * scaleY).toFixed(2);
+    ops.push("q 1 J 1 j");
+    if (role === "CEO") {
+      ops.push("0.055 0.165 0.302 RG 1.45 w");
+      ops.push(
+        `${px(14)} ${py(42)} m ${px(18)} ${py(22)} ${px(24)} ${py(10)} ${px(26)} ${py(11)} c ` +
+        `${px(28)} ${py(12)} ${px(19)} ${py(35)} ${px(20)} ${py(40)} c ` +
+        `${px(21)} ${py(43)} ${px(32)} ${py(26)} ${px(42)} ${py(20)} c ` +
+        `${px(46)} ${py(18)} ${px(43)} ${py(31)} ${px(46)} ${py(33)} c ` +
+        `${px(49)} ${py(35)} ${px(55)} ${py(25)} ${px(59)} ${py(25)} c ` +
+        `${px(63)} ${py(25)} ${px(61)} ${py(33)} ${px(65)} ${py(33)} c ` +
+        `${px(70)} ${py(33)} ${px(75)} ${py(24)} ${px(80)} ${py(26)} c ` +
+        `${px(84)} ${py(28)} ${px(82)} ${py(34)} ${px(88)} ${py(33)} c ` +
+        `${px(95)} ${py(31)} ${px(104)} ${py(16)} ${px(108)} ${py(17)} c ` +
+        `${px(111)} ${py(18)} ${px(103)} ${py(33)} ${px(107)} ${py(35)} c ` +
+        `${px(112)} ${py(37)} ${px(121)} ${py(26)} ${px(126)} ${py(26)} c ` +
+        `${px(130)} ${py(26)} ${px(128)} ${py(33)} ${px(134)} ${py(33)} c ` +
+        `${px(142)} ${py(33)} ${px(153)} ${py(27)} ${px(166)} ${py(24)} c S`
+      );
+      ops.push(`0.8 w ${px(18)} ${py(46)} m ${px(48)} ${py(40)} ${px(94)} ${py(37)} ${px(154)} ${py(39)} c S`);
+    } else {
+      ops.push("0.043 0.133 0.251 RG 1.5 w");
+      ops.push(
+        `${px(12)} ${py(40)} m ${px(22)} ${py(12)} ${px(31)} ${py(7)} ${px(33)} ${py(10)} c ` +
+        `${px(35)} ${py(14)} ${px(29)} ${py(34)} ${px(32)} ${py(37)} c ` +
+        `${px(36)} ${py(40)} ${px(44)} ${py(21)} ${px(51)} ${py(21)} c ` +
+        `${px(56)} ${py(21)} ${px(52)} ${py(34)} ${px(57)} ${py(35)} c ` +
+        `${px(62)} ${py(36)} ${px(69)} ${py(24)} ${px(75)} ${py(24)} c ` +
+        `${px(80)} ${py(24)} ${px(78)} ${py(34)} ${px(84)} ${py(33)} c ` +
+        `${px(92)} ${py(32)} ${px(100)} ${py(15)} ${px(104)} ${py(16)} c ` +
+        `${px(108)} ${py(18)} ${px(99)} ${py(36)} ${px(105)} ${py(37)} c ` +
+        `${px(112)} ${py(38)} ${px(119)} ${py(25)} ${px(127)} ${py(25)} c ` +
+        `${px(133)} ${py(25)} ${px(130)} ${py(33)} ${px(137)} ${py(32)} c ` +
+        `${px(145)} ${py(30)} ${px(155)} ${py(22)} ${px(169)} ${py(21)} c S`
+      );
+      ops.push(`1.05 w ${px(19)} ${py(27)} m ${px(34)} ${py(24)} ${px(48)} ${py(23)} ${px(58)} ${py(24)} c S`);
+      ops.push(`0.8 w ${px(28)} ${py(45)} m ${px(68)} ${py(39)} ${px(116)} ${py(38)} ${px(162)} ${py(42)} c S`);
+    }
+    ops.push("Q");
+  };
+
+  if (showCeoSig) {
+    drawPlaceholderSigCurves(leftX, "CEO");
+  } else {
+    drawCenteredAtX(leftX, "F3", 9.4, sigTopY - 10, "Awaiting CEO Signature", "0.604 0.482 0.337");
+  }
+  if (showFounderSig) {
+    drawPlaceholderSigCurves(rightX, "FOUNDER");
+  } else {
+    drawCenteredAtX(rightX, "F3", 9.4, sigTopY - 10, "Awaiting Founder Signature", "0.604 0.482 0.337");
+  }
+
   ops.push("0.549 0.478 0.447 RG 1.0 w");
   ops.push(`${(leftX - 88).toFixed(2)} ${sigPdfY.toFixed(2)} m ${(leftX + 88).toFixed(2)} ${sigPdfY.toFixed(2)} l S`);
   ops.push(`${(rightX - 88).toFixed(2)} ${sigPdfY.toFixed(2)} m ${(rightX + 88).toFixed(2)} ${sigPdfY.toFixed(2)} l S`);
@@ -4541,6 +4969,13 @@ function buildSinglePageLandscapeVectorPdf({
 
   drawCenteredAtX(cx, "F5", 10.6, sigTopY + 13, `Serial: ${certRecord.serial}`, "0.651 0.486 0.000");
   drawCenteredAtX(cx, "F4", 9.6, sigTopY + 28, `Issued: ${certRecord.issuedDate}`, "0.353 0.431 0.522");
+
+  if (!certRecord.isDemo && !normCert?.isFullySigned) {
+    const stampText = normCert?.status === "REVOKED"
+      ? "REVOKED CERTIFICATE • NOT VALID"
+      : `DRAFT • AWAITING OFFICIAL SIGNATURES (${normCert?.signatureCount || 0}/2) • NOT YET VALID`;
+    drawCenteredAtX(cx, "F5", 8.6, sigTopY - 12, stampText, normCert?.status === "REVOKED" ? "0.725 0.110 0.110" : "0.706 0.325 0.035");
+  }
 
   const streamStr = ops.join("\n") + "\n";
   const hasLogo = Boolean(logoJpegBytes && logoPxW > 0 && logoPxH > 0);
@@ -4739,14 +5174,19 @@ function renderLearning() {
   const user = getActiveUser();
   const stats = getOverallStats();
   const rawCert = state.certificatesByUser[user.id];
-  const cert = stats.certEligible && rawCert ? rawCert : null;
+  const cert = stats.certEligible && rawCert ? normalizeCertificateRecord(rawCert) : null;
   const certificatesEnabled = state.settings.certificatesEnabled !== false;
   const demoCertEnabled = state.settings.demoCertificateEnabled !== false || isAdminUser();
   const demoRecord = {
     recipientName: "ISCEB Sample Candidate",
     serial: "ISCEB-DEMO-PGD-2026",
     issuedDate: new Date().toISOString().slice(0, 10),
-    isDemo: true
+    isDemo: true,
+    ceoSigned: true,
+    founderSigned: true,
+    status: "VALID",
+    signatureCount: 2,
+    isFullySigned: true
   };
   const showingDemo = Boolean(demoCertificateActive && demoCertEnabled);
   const displayedCert = showingDemo ? demoRecord : cert;
@@ -4759,13 +5199,26 @@ function renderLearning() {
   const rightSignerName = state.settings.authorizedSignerName || "Md. Amirul Islam";
   const rightSignerTitle = state.settings.authorizedSignerTitle || "Founder of ISCEB";
 
+  const statusBadgeClass = cert
+    ? (cert.status === "VALID" ? "badge-ok" : cert.status === "REVOKED" ? "badge-err" : "badge-warn")
+    : (stats.certEligible ? "badge-gold" : "badge-warn");
+  const statusBadgeText = cert
+    ? (cert.status === "VALID"
+        ? "Verified Valid (2/2)"
+        : cert.status === "REVOKED"
+          ? "Revoked"
+          : cert.status === "PARTIALLY_SIGNED"
+            ? "Partially Signed (1/2)"
+            : "Pending Signatures (0/2)")
+    : (stats.certEligible ? "Eligible" : "Locked");
+
   return `
     ${renderPendingApprovalBanner("learning & certificates")}
     <div class="two-col-grid no-print">
       <div class="card cert-watermark-card">
         <div class="flex-header-between" style="margin-bottom: 10px;">
           <h3 style="margin: 0; color: var(--navy);">Certificate Eligibility Dashboard</h3>
-          <span class="badge ${cert ? "badge-ok" : stats.certEligible ? "badge-gold" : "badge-warn"}" id="learningCertStatusBadge">${cert ? "Issued" : stats.certEligible ? "Eligible" : "Locked"}</span>
+          <span class="badge ${statusBadgeClass}" id="learningCertStatusBadge">${statusBadgeText}</span>
         </div>
         <div style="display: grid; gap: 8px; font-size: 13.5px; margin-bottom: 14px;">
           <div style="display: flex; justify-content: space-between; gap: 8px; flex-wrap: wrap;">
@@ -4782,6 +5235,16 @@ function renderLearning() {
           </div>
           <div>4. Active Study Hours: <strong>${formatSeconds(stats.totalSeconds)}</strong> • Student ID: <strong>${escapeHtml(user.studentId || "Guest")}</strong></div>
         </div>
+        ${
+          cert && !cert.isFullySigned && cert.status !== "REVOKED"
+            ? `<div style="margin-bottom: 12px; padding: 10px 12px; border-radius: 10px; background: #FFFBEB; border: 1.5px solid #F59E0B; color: #92400E; font-size: 12.5px;">
+                <strong>Awaiting Official Dual Signatures (${cert.signatureCount}/2) — Not Yet Valid</strong><br/>
+                Your certificate request has been sent to the Admin Panel for approval:<br/>
+                • <strong>${escapeHtml(leftSignerName)}</strong> (${escapeHtml(leftSignerTitle)}): ${cert.ceoSigned ? "Signed ✓" : "Pending Approval"}<br/>
+                • <strong>${escapeHtml(rightSignerName)}</strong> (${escapeHtml(rightSignerTitle)}): ${cert.founderSigned ? "Signed ✓" : "Pending Approval"}
+              </div>`
+            : ""
+        }
         ${
           !stats.certEligible
             ? `<div id="certLockedNotice" style="margin-bottom: 12px; padding: 10px 12px; border-radius: 10px; background: var(--warn-bg); border: 1px solid #FCD34D; color: #92400E; font-size: 12.5px;">
@@ -4800,7 +5263,7 @@ function renderLearning() {
         }
         <div style="display: flex; gap: 8px; flex-wrap: wrap;">
           <button type="button" class="btn btn-gold" data-action="issue-certificate" ${!certificatesEnabled || !stats.certEligible ? "disabled" : ""}>
-            ${!stats.certEligible ? "Certificate Locked (Complete Course)" : cert ? "Regenerate Official PGD Certificate" : "Generate Official PGD Certificate"}
+            ${!stats.certEligible ? "Certificate Locked (Complete Course)" : cert ? "Regenerate Unsigned PGD Certificate" : "Generate Official PGD Certificate"}
           </button>
           ${
             demoCertEnabled
@@ -4823,7 +5286,7 @@ function renderLearning() {
 
       <div class="card cert-watermark-card">
         <h3 style="margin: 0 0 10px; color: var(--navy);">Verify Certificate Serial</h3>
-        <p style="margin: 0 0 10px; font-size: 13px; color: var(--muted);">Enter an ISCEB Certificate ID to validate authenticity locally.</p>
+        <p style="margin: 0 0 10px; font-size: 13px; color: var(--muted);">Enter an ISCEB Certificate ID to validate authenticity &amp; dual signatures.</p>
         <div style="display: flex; gap: 8px; align-items: center;">
           <input type="text" id="verifyCertInput" class="input" style="min-width: 0; flex: 1;" placeholder="e.g. ${escapeHtml(cert?.serial || "ISCEB-PGD-2026-1001")}" />
           <button type="button" class="btn btn-primary btn-sm" style="white-space: nowrap; flex-shrink: 0;" data-action="verify-cert">Verify</button>
@@ -4841,6 +5304,13 @@ function renderLearning() {
             <img src="./isceb-logo.webp" alt="ISCEB" />
           </div>
           ${displayedCert.isDemo ? `<div class="cert-demo-pill">DEMO CERTIFICATE PREVIEW</div>` : ""}
+          ${
+            !displayedCert.isDemo && !displayedCert.isFullySigned
+              ? `<div class="cert-status-pill ${displayedCert.status === "REVOKED" ? "cert-status-pill-revoked" : "cert-status-pill-pending"}">
+                  ${displayedCert.status === "REVOKED" ? "REVOKED CERTIFICATE • NOT VALID" : `AWAITING OFFICIAL SIGNATURES (${displayedCert.signatureCount}/2) • NOT YET VALID`}
+                </div>`
+              : ""
+          }
           <div class="cert-institution">
             Institute of Supply Chain Excellence Bangladesh (ISCEB)
           </div>
@@ -4855,16 +5325,35 @@ function renderLearning() {
           </p>
           <div class="cert-signatories-grid">
             <div class="cert-sig-col">
-              <div class="cert-sig-space" aria-hidden="true"></div>
+              <div class="cert-sig-space">
+                ${
+                  displayedCert.isDemo || displayedCert.ceoSigned
+                    ? `<img src="./sig-ceo.svg" class="cert-sig-img" alt="${escapeHtml(leftSignerName)} signature" />`
+                    : `<span class="cert-sig-pending">Awaiting Signature</span>`
+                }
+              </div>
               <div class="cert-sig-line">${escapeHtml(leftSignerName)}</div>
               ${leftSignerTitle ? `<div class="cert-sig-title">${escapeHtml(leftSignerTitle)}</div>` : ""}
             </div>
             <div class="cert-sig-col">
               <div style="font-weight: 800; color: var(--gold-dark);">Serial: ${escapeHtml(displayedCert.serial)}</div>
               <div style="color: var(--muted);">Issued: ${escapeHtml(displayedCert.issuedDate)}</div>
+              ${
+                !displayedCert.isDemo
+                  ? `<div style="margin-top: 4px; font-size: 10.5px; font-weight: 800; color: ${displayedCert.isFullySigned ? "#166534" : displayedCert.status === "REVOKED" ? "#991B1B" : "#B45309"};">
+                      ${displayedCert.isFullySigned ? "VALID • 2/2 SIGNED" : displayedCert.status === "REVOKED" ? "REVOKED" : `PENDING (${displayedCert.signatureCount}/2)`}
+                    </div>`
+                  : ""
+              }
             </div>
             <div class="cert-sig-col">
-              <div class="cert-sig-space" aria-hidden="true"></div>
+              <div class="cert-sig-space">
+                ${
+                  displayedCert.isDemo || displayedCert.founderSigned
+                    ? `<img src="./sig-founder.svg" class="cert-sig-img" alt="${escapeHtml(rightSignerName)} signature" />`
+                    : `<span class="cert-sig-pending">Awaiting Signature</span>`
+                }
+              </div>
               <div class="cert-sig-line">${escapeHtml(rightSignerName)}</div>
               <div class="cert-sig-title">${escapeHtml(rightSignerTitle)}</div>
             </div>
@@ -6381,6 +6870,10 @@ function renderAdmin() {
     (u) => (u.role || "STUDENT") === "STUDENT" && !isApprovedStudentUser(u)
   ).length;
 
+  const pendingCertApprovalsCount = getMergedCertificatesForAdmin().filter(
+    (c) => c.status === "PENDING_SIGNATURES" || c.status === "PARTIALLY_SIGNED"
+  ).length;
+
   return `
     ${
       pendingApprovalAlertCount > 0
@@ -6392,6 +6885,20 @@ function renderAdmin() {
                 <p style="margin: 0; font-size: 12.5px; color: #78350F;">They cannot record coursework progress, complete tasks, or generate certificates until approved.</p>
               </div>
               <button type="button" class="btn btn-gold btn-sm" data-action="jump-to-pending-approvals">Review Pending Queue</button>
+            </div>
+          </div>`
+        : ""
+    }
+    ${
+      pendingCertApprovalsCount > 0
+        ? `<div class="card" style="margin-bottom: 16px; background: #FFFDF4; border: 1.5px solid #D97706;">
+            <div style="display: flex; justify-content: space-between; align-items: center; gap: 12px; flex-wrap: wrap;">
+              <div>
+                <span class="badge badge-warn">CERTIFICATE SIGNATURE NOTIFICATIONS (${pendingCertApprovalsCount})</span>
+                <h3 style="margin: 6px 0 4px; color: var(--navy); font-size: 16px;">${pendingCertApprovalsCount} certificate(s) awaiting CEO &amp; Founder signatures</h3>
+                <p style="margin: 0; font-size: 12.5px; color: #78350F;">Approve &amp; attach official signatures below so students receive VALID diplomas.</p>
+              </div>
+              <button type="button" class="btn btn-primary btn-sm" data-action="jump-to-cert-approvals">Review Signatures</button>
             </div>
           </div>`
         : ""
@@ -6423,6 +6930,8 @@ function renderAdmin() {
         </div>
       </div>
     </div>
+
+    ${renderAdminDualSignatureQueueCard()}
 
     <div class="two-col-grid">
       <form id="adminPublishForm" class="card">
@@ -7854,14 +8363,34 @@ function setupListeners() {
       demoCertificateActive = false;
       const user = getActiveUser();
       const serial = `ISCEB-PGD-2026-${String(1000 + Math.floor(Math.random() * 8999))}`;
-      state.certificatesByUser[user.id] = {
+      const newCert = normalizeCertificateRecord({
         recipientName: user.fullName,
+        studentName: user.fullName,
         studentId: user.studentId || "",
+        studentCode: user.studentId || "",
+        studentUid: cloudUser?.uid || user.id,
         serial,
-        issuedDate: new Date().toISOString().slice(0, 10)
-      };
+        certificateId: serial,
+        issuedDate: new Date().toISOString().slice(0, 10),
+        issueTimestamp: Date.now(),
+        completedClassesCount: stats.completedCount,
+        totalRequiredClasses: stats.totalClasses,
+        status: "PENDING_SIGNATURES",
+        ceoSigned: false,
+        founderSigned: false,
+        ceoSignedBy: "",
+        founderSignedBy: "",
+        ceoSignedAtMs: 0,
+        founderSignedAtMs: 0
+      });
+      state.certificatesByUser[user.id] = newCert;
       saveState();
-      showToast(`Official PGD Certificate generated (${serial}).`);
+      pushCertificateToFirestore(newCert).then((synced) => {
+        showToast(
+          `Unsigned certificate generated (${serial}) — sent to Admin Panel for CEO & Founder signatures${synced ? " (Cloud Synced)." : "."}`
+        );
+        render();
+      });
       render();
     } else if (action === "preview-demo-certificate") {
       demoCertificateActive = !demoCertificateActive;
@@ -7883,6 +8412,16 @@ function setupListeners() {
       saveState();
       showToast("Opened Demo Certificate preview.");
       render();
+    } else if (action === "refresh-cloud-certs") {
+      fetchCloudCertificates(true).then(() => render());
+    } else if (action === "jump-to-cert-approvals") {
+      document.getElementById("adminCertApprovalsSection")?.scrollIntoView({ behavior: "smooth", block: "start" });
+    } else if (action === "admin-sign-cert-ceo") {
+      approveCertificateSignatureByAdmin(actBtn.dataset.serial, "CEO");
+    } else if (action === "admin-sign-cert-founder") {
+      approveCertificateSignatureByAdmin(actBtn.dataset.serial, "FOUNDER");
+    } else if (action === "admin-toggle-cert-revoke") {
+      toggleCertificateRevokeByAdmin(actBtn.dataset.serial);
     } else if (action === "download-certificate-pdf" || action === "zoom-certificate-pdf") {
       const activeUser = getActiveUser();
       const stats = getOverallStats();
@@ -7893,7 +8432,10 @@ function setupListeners() {
             recipientName: "ISCEB Sample Candidate",
             serial: "ISCEB-DEMO-PGD-2026",
             issuedDate: new Date().toISOString().slice(0, 10),
-            isDemo: true
+            isDemo: true,
+            ceoSigned: true,
+            founderSigned: true,
+            status: "VALID"
           }
         : issuedCert;
       if (!certToExport) {
@@ -7916,10 +8458,39 @@ function setupListeners() {
     } else if (action === "verify-cert") {
       const serial = document.getElementById("verifyCertInput")?.value.trim();
       const out = document.getElementById("verifyCertResult");
-      const found = Object.values(state.certificatesByUser).find((c) => c.serial === serial);
-      out.innerHTML = found
-        ? `<span class="badge badge-ok">Verified Valid</span> Issued to <strong>${escapeHtml(found.recipientName)}</strong>${found.studentId ? ` (${escapeHtml(found.studentId)})` : ""} on ${escapeHtml(found.issuedDate)}.`
-        : `<span class="badge badge-err">Not Found</span> No certificate matching <code>${escapeHtml(serial)}</code> in this workspace.`;
+      if (!out) return;
+      const renderVerifyResult = (raw) => {
+        const found = raw ? normalizeCertificateRecord(raw) : null;
+        if (!found) {
+          out.innerHTML = `<span class="badge badge-err">Not Found</span> No certificate matching <code>${escapeHtml(serial)}</code>.`;
+          return;
+        }
+        const sigDetails = `CEO: ${found.ceoSigned ? "Signed ✓" : "Pending"} • Founder: ${found.founderSigned ? "Signed ✓" : "Pending"}`;
+        if (found.status === "REVOKED") {
+          out.innerHTML = `<span class="badge badge-err">Revoked</span> Certificate <strong>${escapeHtml(found.serial)}</strong> for <strong>${escapeHtml(found.recipientName)}</strong> is revoked.`;
+        } else if (found.isFullySigned) {
+          out.innerHTML = `<span class="badge badge-ok">Verified Valid (2/2 Signed)</span> Issued to <strong>${escapeHtml(found.recipientName)}</strong>${found.studentCode ? ` (${escapeHtml(found.studentCode)})` : ""} on ${escapeHtml(found.issuedDate)}.<br/><small style="color:#166534; font-weight:700;">${sigDetails}</small>`;
+        } else {
+          out.innerHTML = `<span class="badge badge-warn">${found.status === "PARTIALLY_SIGNED" ? "Partially Signed (1/2)" : "Pending Signatures (0/2)"} • Not Yet Valid</span> Generated for <strong>${escapeHtml(found.recipientName)}</strong> on ${escapeHtml(found.issuedDate)}.<br/><small style="color:#92400E; font-weight:700;">${sigDetails}</small>`;
+        }
+      };
+      const localFound = getMergedCertificatesForAdmin().find((c) => c.serial === serial);
+      if (localFound) {
+        renderVerifyResult(localFound);
+      } else if (cloudUser && serial) {
+        out.innerHTML = `<span class="badge badge-navy">Checking Cloud Registry...</span>`;
+        initFirebaseSdk().then(async (fb) => {
+          try {
+            const { doc, getDoc } = fb.fsMod;
+            const snap = await getDoc(doc(fb.db, "certificates", serial));
+            renderVerifyResult(snap.exists() ? { ...snap.data(), certificateId: snap.id } : null);
+          } catch (_) {
+            renderVerifyResult(null);
+          }
+        });
+      } else {
+        renderVerifyResult(null);
+      }
     } else if (action === "open-cloud-media") {
       const cid = actBtn.dataset.classId;
       const cls = state.classes.find((c) => c.id === cid);

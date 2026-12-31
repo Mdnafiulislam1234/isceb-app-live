@@ -1758,7 +1758,7 @@ class SupplyChainViewModel(application: Application) : AndroidViewModel(applicat
                     cloudSyncRepository?.issueCertificateInCloud(cert)
                 }
             }
-            showNotification("Official ISCEB Diploma Issued! (ID: ${cert.certificateId})")
+            showNotification("Certificate generated (ID: ${cert.certificateId}) — awaiting CEO & Founder signature approval.")
             cert
         } else {
             showNotification("Ineligible: Complete all required lessons, exams & assignments.", isError = true)
@@ -1903,6 +1903,54 @@ class SupplyChainViewModel(application: Application) : AndroidViewModel(applicat
         }
     }
 
+    fun approveCertificateSignature(certId: String, signatoryRole: String): CertificateRecord? {
+        if (!isAdminLoggedIn.value) {
+            showNotification("Only Administrators can approve certificate signatures.", isError = true)
+            return null
+        }
+        val normalizedRole = signatoryRole.uppercase(java.util.Locale.US)
+        val signerName = if (normalizedRole == "CEO" || normalizedRole == "LEFT") {
+            adminSettings.value.leftSignerName.ifBlank { "Hasina Akter Khan" }
+        } else {
+            adminSettings.value.authorizedSignerName.ifBlank { "Md. Amirul Islam" }
+        }
+        val updated = repository.approveCertificateSignature(
+            certId = certId,
+            signatoryRole = normalizedRole,
+            signerName = signerName,
+            signerUid = currentUser.value.id
+        )
+        if (updated != null) {
+            val roleLabel = if (normalizedRole == "CEO" || normalizedRole == "LEFT") "CEO (Hasina Akter Khan)" else "Founder (Md. Amirul Islam)"
+            val log = repository.recordAuditLog(
+                actionType = if (updated.status == com.example.model.CertificateStatus.VALID) "CERTIFICATE_SIGNED_VALID" else "CERTIFICATE_SIGNATURE_APPROVED",
+                targetId = certId,
+                summary = "$roleLabel signature approved for $certId (${updated.signatureCount}/2) — Status: ${updated.status.name}"
+            )
+            viewModelScope.launch {
+                if (cloudAuthUser.value != null) {
+                    cloudSyncRepository?.updateCertificateApprovalInCloud(updated)
+                    cloudSyncRepository?.appendAuditLog(log)
+                }
+            }
+            if (verificationResult.value?.certificateId == certId) {
+                verificationResult.value = updated
+            }
+            if (previewCertificate.value?.certificateId == certId) {
+                previewCertificate.value = updated
+            }
+            val msg = if (updated.status == com.example.model.CertificateStatus.VALID) {
+                "$roleLabel signed! Both signatures complete — certificate is now VALID."
+            } else {
+                "$roleLabel signed (1/2). Awaiting the other signatory to become VALID."
+            }
+            showNotification(msg)
+        } else {
+            showNotification("Unable to apply signature approval.", isError = true)
+        }
+        return updated
+    }
+
     fun reinstateCertificate(certId: String) {
         if (!isAdminLoggedIn.value) {
             showNotification("Only Administrators can reinstate certificates.", isError = true)
@@ -1911,25 +1959,27 @@ class SupplyChainViewModel(application: Application) : AndroidViewModel(applicat
         val targetCert = issuedCertificates.value.find { it.certificateId == certId }
         val ok = repository.reinstateCertificate(certId)
         if (ok) {
+            val restored = repository.verifyCertificateById(certId)
+            val restoredStatus = restored?.status ?: com.example.model.CertificateStatus.PENDING_SIGNATURES
             val log = repository.recordAuditLog(
                 actionType = "CERTIFICATE_REINSTATED",
                 targetId = certId,
-                summary = "Reinstated certificate $certId as VALID"
+                summary = "Reinstated certificate $certId as ${restoredStatus.name}"
             )
             viewModelScope.launch {
                 if (cloudAuthUser.value != null && targetCert != null) {
                     cloudSyncRepository?.updateCertificateStatusInCloud(
                         certId = certId,
                         studentUid = targetCert.studentId,
-                        status = com.example.model.CertificateStatus.VALID,
+                        status = restoredStatus,
                         reason = null
                     )
                     cloudSyncRepository?.appendAuditLog(log)
                 }
             }
-            showNotification("Certificate $certId reinstated as VALID.")
+            showNotification("Certificate $certId reinstated as ${restoredStatus.name}.")
             if (verificationResult.value?.certificateId == certId) {
-                verificationResult.value = repository.verifyCertificateById(certId)
+                verificationResult.value = restored
             }
         } else {
             showNotification("Failed to reinstate certificate.", isError = true)

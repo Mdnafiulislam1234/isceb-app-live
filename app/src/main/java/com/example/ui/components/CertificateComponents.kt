@@ -412,7 +412,30 @@ fun CertificatePreviewCard(
                             .testTag("cert_left_signatory"),
                         horizontalAlignment = Alignment.CenterHorizontally
                     ) {
-                        Spacer(modifier = Modifier.height(20.dp))
+                        val showCeoSig = isDemoCert || record.ceoSigned
+                        if (showCeoSig) {
+                            androidx.compose.foundation.Image(
+                                painter = androidx.compose.ui.res.painterResource(id = com.example.R.drawable.sig_ceo_placeholder),
+                                contentDescription = "CEO Signature - ${leftSigner.name}",
+                                modifier = Modifier
+                                    .height(30.dp)
+                                    .fillMaxWidth(0.75f),
+                                contentScale = androidx.compose.ui.layout.ContentScale.Fit
+                            )
+                        } else {
+                            Box(
+                                modifier = Modifier.height(30.dp),
+                                contentAlignment = Alignment.BottomCenter
+                            ) {
+                                Text(
+                                    text = "Awaiting Signature",
+                                    fontSize = 7.5.sp,
+                                    color = Color(0xFFB45309),
+                                    fontWeight = FontWeight.SemiBold,
+                                    modifier = Modifier.padding(bottom = 3.dp)
+                                )
+                            }
+                        }
                         Box(
                             modifier = Modifier
                                 .fillMaxWidth(0.85f)
@@ -440,14 +463,37 @@ fun CertificatePreviewCard(
                         }
                     }
 
-                    // Right Signatory (Amirul Islam, Founder of ISCEB)
+                    // Right Signatory (Md. Amirul Islam, Founder of ISCEB)
                     Column(
                         modifier = Modifier
                             .weight(1f)
                             .testTag("cert_right_signatory"),
                         horizontalAlignment = Alignment.CenterHorizontally
                     ) {
-                        Spacer(modifier = Modifier.height(20.dp))
+                        val showFounderSig = isDemoCert || record.founderSigned
+                        if (showFounderSig) {
+                            androidx.compose.foundation.Image(
+                                painter = androidx.compose.ui.res.painterResource(id = com.example.R.drawable.sig_founder_placeholder),
+                                contentDescription = "Founder Signature - ${rightSigner.name}",
+                                modifier = Modifier
+                                    .height(30.dp)
+                                    .fillMaxWidth(0.75f),
+                                contentScale = androidx.compose.ui.layout.ContentScale.Fit
+                            )
+                        } else {
+                            Box(
+                                modifier = Modifier.height(30.dp),
+                                contentAlignment = Alignment.BottomCenter
+                            ) {
+                                Text(
+                                    text = "Awaiting Signature",
+                                    fontSize = 7.5.sp,
+                                    color = Color(0xFFB45309),
+                                    fontWeight = FontWeight.SemiBold,
+                                    modifier = Modifier.padding(bottom = 3.dp)
+                                )
+                            }
+                        }
                         Box(
                             modifier = Modifier
                                 .fillMaxWidth(0.85f)
@@ -486,13 +532,24 @@ fun CertificatePreviewCard(
                     contentAlignment = Alignment.Center
                 ) {
                     Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                        val footerStatus = if (isDemoCert) "DEMO PREVIEW" else record.status.name
+                        val footerStatus = when {
+                            isDemoCert -> "DEMO PREVIEW"
+                            record.status == CertificateStatus.VALID -> "VALID (2/2 SIGNED)"
+                            record.isPendingSignatureApproval -> "PENDING SIGNATURES (${record.signatureCount}/2)"
+                            else -> record.status.name
+                        }
+                        val footerColor = when {
+                            isDemoCert -> GoldDark
+                            record.status == CertificateStatus.VALID -> SuccessGreen
+                            record.isPendingSignatureApproval -> Color(0xFFB45309)
+                            else -> DangerRed
+                        }
                         Text(
                             text = "ID: ${record.certificateId}   •   STATUS: $footerStatus",
                             fontFamily = FontFamily.Monospace,
                             fontSize = 8.5.sp,
                             fontWeight = FontWeight.Bold,
-                            color = if (isDemoCert) GoldDark else if (record.status == CertificateStatus.VALID) SuccessGreen else DangerRed
+                            color = footerColor
                         )
                         Text(
                             text = "Verify: ${record.verificationUrl.ifBlank { record.officialWebsite }}",
@@ -725,6 +782,22 @@ fun CertificateVerificationScreen(
                 if (verificationResult != null) {
                     val cert = verificationResult
                     val isValid = cert.status == CertificateStatus.VALID
+                    val isPendingSigs = cert.isPendingSignatureApproval
+                    val bannerBg = when {
+                        isValid -> Color(0xFFDCFCE7)
+                        isPendingSigs -> Color(0xFFFEF3C7)
+                        else -> Color(0xFFFEE2E2)
+                    }
+                    val bannerFg = when {
+                        isValid -> SuccessGreen
+                        isPendingSigs -> Color(0xFFB45309)
+                        else -> DangerRed
+                    }
+                    val bannerLabel = when {
+                        isValid -> "CREDENTIAL STATUS: VALID (2/2 SIGNED)"
+                        isPendingSigs -> "AWAITING SIGNATURES (${cert.signatureCount}/2)"
+                        else -> "CREDENTIAL STATUS: REVOKED"
+                    }
 
                     Card(
                         modifier = Modifier.fillMaxWidth(),
@@ -738,7 +811,7 @@ fun CertificateVerificationScreen(
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .clip(RoundedCornerShape(8.dp))
-                                    .background(if (isValid) Color(0xFFDCFCE7) else Color(0xFFFEE2E2))
+                                    .background(bannerBg)
                                     .padding(horizontal = 12.dp, vertical = 8.dp),
                                 verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.SpaceBetween
@@ -747,27 +820,38 @@ fun CertificateVerificationScreen(
                                     Icon(
                                         imageVector = if (isValid) Icons.Default.CheckCircle else Icons.Default.Block,
                                         contentDescription = null,
-                                        tint = if (isValid) SuccessGreen else DangerRed,
+                                        tint = bannerFg,
                                         modifier = Modifier.size(20.dp)
                                     )
                                     Spacer(modifier = Modifier.width(8.dp))
                                     Text(
-                                        text = if (isValid) "CREDENTIAL STATUS: VALID" else "CREDENTIAL STATUS: REVOKED",
+                                        text = bannerLabel,
                                         fontWeight = FontWeight.Bold,
-                                        color = if (isValid) SuccessGreen else DangerRed,
+                                        color = bannerFg,
                                         fontSize = 12.sp
                                     )
                                 }
 
                                 Text(
-                                    text = "OFFICIAL RECORD",
-                                    color = if (isValid) SuccessGreen else DangerRed,
+                                    text = if (isValid) "OFFICIAL RECORD" else if (isPendingSigs) "NOT YET VALID" else "REVOKED",
+                                    color = bannerFg,
                                     fontSize = 9.sp,
                                     fontWeight = FontWeight.Bold
                                 )
                             }
 
-                            if (!isValid && cert.revocationReason != null) {
+                            if (isPendingSigs) {
+                                Spacer(modifier = Modifier.height(8.dp))
+                                Text(
+                                    text = "CEO (Hasina Akter Khan): ${if (cert.ceoSigned) "Signed ✓" else "Pending"}  •  Founder (Md. Amirul Islam): ${if (cert.founderSigned) "Signed ✓" else "Pending"}",
+                                    style = MaterialTheme.typography.bodySmall.copy(
+                                        color = Color(0xFF92400E),
+                                        fontWeight = FontWeight.SemiBold
+                                    )
+                                )
+                            }
+
+                            if (!isValid && !isPendingSigs && cert.revocationReason != null) {
                                 Spacer(modifier = Modifier.height(8.dp))
                                 Text(
                                     text = "Revocation Reason: ${cert.revocationReason}",

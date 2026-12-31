@@ -105,7 +105,11 @@ fun PhoneInstallDialog(
     val context = LocalContext.current
     var copiedLink by remember { mutableStateOf(false) }
 
-    val permanentPortalUrl = appUpdateInfo.downloadPageUrl.ifBlank { AppUpdateConfig.DEFAULT_DOWNLOAD_PAGE_URL }
+    val permanentPortalUrl = if (isPlayStoreBuild) {
+        AppUpdateConfig.DEFAULT_PLAY_STORE_URL
+    } else {
+        appUpdateInfo.downloadPageUrl.ifBlank { AppUpdateConfig.DEFAULT_DOWNLOAD_PAGE_URL }
+    }
 
     LaunchedEffect(Unit) {
         val elapsed = System.currentTimeMillis() - appUpdateInfo.lastCheckedTimestamp
@@ -114,7 +118,16 @@ fun PhoneInstallDialog(
         }
     }
 
-    val shareMessage = """
+    val shareMessage = if (isPlayStoreBuild) {
+        """
+        ISCEB — Institute of Supply Chain Excellence Bangladesh
+
+        • Google Play Store: ${AppUpdateConfig.DEFAULT_PLAY_STORE_URL}
+        • Live Web Portal (PC & Mobile): ${AppUpdateConfig.DEFAULT_DESKTOP_PORTAL_URL}
+        • Latest Version: v${appUpdateInfo.latestAvailableApkVersionName} (Build ${appUpdateInfo.latestAvailableApkVersionCode})
+        """.trimIndent()
+    } else {
+        """
         ISCEB Android App — Official Online Download & Auto-Update
 
         • Permanent Download Link: $permanentPortalUrl
@@ -122,7 +135,8 @@ fun PhoneInstallDialog(
         • Latest Version: v${appUpdateInfo.latestAvailableApkVersionName} (Build ${appUpdateInfo.latestAvailableApkVersionCode})
 
         Tap the link on Android to download ISCEB and install or update in-place without losing your progress or certificates.
-    """.trimIndent()
+        """.trimIndent()
+    }
 
     AlertDialog(
         onDismissRequest = onDismiss,
@@ -307,8 +321,8 @@ fun PhoneInstallDialog(
 
                         Spacer(modifier = Modifier.height(10.dp))
 
-                        // Dynamic Download & Verification State UI
-                        when (val dlState = apkDownloadState) {
+                        // Dynamic Download & Verification State UI (debug sideload builds only)
+                        if (!isPlayStoreBuild) when (val dlState = apkDownloadState) {
                             is ApkDownloadState.Checking -> {
                                 Row(
                                     verticalAlignment = Alignment.CenterVertically,

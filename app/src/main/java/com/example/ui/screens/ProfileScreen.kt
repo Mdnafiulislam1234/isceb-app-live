@@ -1569,7 +1569,7 @@ fun ProfileScreen(
                         )
                     }
 
-                    when (val dlState = apkDownloadState) {
+                    if (!isPlayStoreBuild) when (val dlState = apkDownloadState) {
                         is ApkDownloadState.Checking -> {
                             Row(verticalAlignment = Alignment.CenterVertically) {
                                 CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp, color = NavyPrimary)

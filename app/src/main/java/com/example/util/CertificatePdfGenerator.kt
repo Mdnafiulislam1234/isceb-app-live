@@ -21,6 +21,7 @@ import kotlin.math.sin
 import com.example.R
 import com.example.model.AdminCompletionSettings
 import com.example.model.CertificateRecord
+import com.example.model.CertificateStatus
 import java.io.File
 import java.io.FileOutputStream
 
@@ -511,9 +512,96 @@ object CertificatePdfGenerator {
         }
 
         val signLineY = 468f
+        val isDemoDoc = isDemoCertificate(record)
+        val showCeoSig = isDemoDoc || record.ceoSigned
+        val showFounderSig = isDemoDoc || record.founderSigned
 
-        // Left Signatory Block (Hasina Khan, Chairman & CEO)
+        // Temporary placeholder vector signature helper — replace with real Bitmap PNGs when provided.
+        val sigInkPaint = Paint().apply {
+            color = Color.parseColor("#0E2A4D")
+            style = Paint.Style.STROKE
+            strokeWidth = 2.0f
+            strokeCap = Paint.Cap.ROUND
+            strokeJoin = Paint.Join.ROUND
+            isAntiAlias = true
+        }
+        val sigFlourishPaint = Paint().apply {
+            color = Color.parseColor("#0E2A4D")
+            style = Paint.Style.STROKE
+            strokeWidth = 1.15f
+            strokeCap = Paint.Cap.ROUND
+            isAntiAlias = true
+        }
+        fun drawCeoPlaceholderSignature(centerX: Float, baseLineY: Float) {
+            val ox = centerX - 78f
+            val oy = baseLineY - 40f
+            val p = android.graphics.Path().apply {
+                moveTo(ox + 12f, oy + 35f)
+                cubicTo(ox + 16f, oy + 17f, ox + 21f, oy + 6f, ox + 23f, oy + 7f)
+                cubicTo(ox + 25f, oy + 8f, ox + 17f, oy + 29f, ox + 18f, oy + 33f)
+                cubicTo(ox + 19f, oy + 36f, ox + 29f, oy + 21f, ox + 37f, oy + 16f)
+                cubicTo(ox + 41f, oy + 14f, ox + 38f, oy + 26f, ox + 41f, oy + 28f)
+                cubicTo(ox + 44f, oy + 30f, ox + 49f, oy + 20f, ox + 53f, oy + 20f)
+                cubicTo(ox + 57f, oy + 20f, ox + 55f, oy + 28f, ox + 59f, oy + 28f)
+                cubicTo(ox + 64f, oy + 28f, ox + 69f, oy + 19f, ox + 73f, oy + 21f)
+                cubicTo(ox + 77f, oy + 23f, ox + 75f, oy + 29f, ox + 81f, oy + 28f)
+                cubicTo(ox + 88f, oy + 26f, ox + 96f, oy + 12f, ox + 100f, oy + 13f)
+                cubicTo(ox + 103f, oy + 14f, ox + 95f, oy + 28f, ox + 99f, oy + 30f)
+                cubicTo(ox + 104f, oy + 32f, ox + 112f, oy + 21f, ox + 117f, oy + 21f)
+                cubicTo(ox + 121f, oy + 21f, ox + 119f, oy + 28f, ox + 125f, oy + 28f)
+                cubicTo(ox + 132f, oy + 28f, ox + 142f, oy + 22f, ox + 153f, oy + 19f)
+            }
+            val underline = android.graphics.Path().apply {
+                moveTo(ox + 16f, oy + 38f)
+                cubicTo(ox + 44f, oy + 33f, ox + 88f, oy + 31f, ox + 142f, oy + 33f)
+            }
+            canvas.drawPath(p, sigInkPaint)
+            canvas.drawPath(underline, sigFlourishPaint)
+        }
+        fun drawFounderPlaceholderSignature(centerX: Float, baseLineY: Float) {
+            val ox = centerX - 78f
+            val oy = baseLineY - 40f
+            val p = android.graphics.Path().apply {
+                moveTo(ox + 10f, oy + 34f)
+                cubicTo(ox + 19f, oy + 9f, ox + 27f, oy + 5f, ox + 29f, oy + 8f)
+                cubicTo(ox + 31f, oy + 12f, ox + 26f, oy + 29f, ox + 29f, oy + 32f)
+                cubicTo(ox + 33f, oy + 35f, ox + 40f, oy + 18f, ox + 46f, oy + 18f)
+                cubicTo(ox + 51f, oy + 18f, ox + 47f, oy + 29f, ox + 52f, oy + 30f)
+                cubicTo(ox + 57f, oy + 31f, ox + 63f, oy + 20f, ox + 69f, oy + 20f)
+                cubicTo(ox + 74f, oy + 20f, ox + 72f, oy + 29f, ox + 78f, oy + 28f)
+                cubicTo(ox + 85f, oy + 27f, ox + 92f, oy + 12f, ox + 96f, oy + 13f)
+                cubicTo(ox + 100f, oy + 15f, ox + 91f, oy + 30f, ox + 97f, oy + 31f)
+                cubicTo(ox + 104f, oy + 32f, ox + 110f, oy + 21f, ox + 117f, oy + 21f)
+                cubicTo(ox + 123f, oy + 21f, ox + 120f, oy + 28f, ox + 127f, oy + 27f)
+                cubicTo(ox + 134f, oy + 25f, ox + 143f, oy + 18f, ox + 155f, oy + 17f)
+            }
+            val bar = android.graphics.Path().apply {
+                moveTo(ox + 16f, oy + 23f)
+                cubicTo(ox + 30f, oy + 20f, ox + 42f, oy + 19f, ox + 52f, oy + 20f)
+            }
+            val underline = android.graphics.Path().apply {
+                moveTo(ox + 25f, oy + 37f)
+                cubicTo(ox + 62f, oy + 32f, ox + 108f, oy + 31f, ox + 148f, oy + 35f)
+            }
+            canvas.drawPath(p, sigInkPaint)
+            canvas.drawPath(bar, sigFlourishPaint)
+            canvas.drawPath(underline, sigFlourishPaint)
+        }
+        val pendingSigPaint = Paint().apply {
+            color = Color.parseColor("#92400E")
+            textSize = 8f
+            isAntiAlias = true
+            typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.ITALIC)
+            textAlign = Paint.Align.CENTER
+        }
+
+        // Left Signatory Block (Hasina Akter Khan, Chairman & CEO)
         val leftX = 168f
+        if (showCeoSig) {
+            drawCeoPlaceholderSignature(leftX, signLineY)
+        } else {
+            canvas.drawText("Awaiting CEO Signature", leftX, signLineY - 10f, pendingSigPaint)
+        }
         canvas.drawLine(leftX - 102f, signLineY, leftX + 102f, signLineY, signLinePaint)
         drawCenteredFittedSingleLine(canvas, leftSigner.name, leftX, signLineY + 15f, 200f, metaValuePaint, minSize = 9f)
         if (leftSigner.title.isNotBlank()) {
@@ -535,14 +623,41 @@ object CertificatePdfGenerator {
             lightColor = warmBlushCreamCenter
         )
         canvas.drawRect(qrLeft, qrTop, qrLeft + qrSize, qrTop + qrSize, hairlinePaint)
-        canvas.drawText("SCAN TO VERIFY", cx, qrTop + qrSize + 11f, metaLabelPaint)
+        canvas.drawText(
+            if (!isDemoDoc && record.status != CertificateStatus.VALID) "PENDING (${record.signatureCount}/2)" else "SCAN TO VERIFY",
+            cx,
+            qrTop + qrSize + 11f,
+            metaLabelPaint
+        )
         canvas.drawText("ISSUED: ${record.issueDate}", cx, qrTop + qrSize + 23f, metaLabelPaint)
 
-        // Right Signatory Block (Amirul Islam, Founder of ISCEB)
+        // Right Signatory Block (Md. Amirul Islam, Founder of ISCEB)
         val rightX = width - 168f
+        if (showFounderSig) {
+            drawFounderPlaceholderSignature(rightX, signLineY)
+        } else {
+            canvas.drawText("Awaiting Founder Signature", rightX, signLineY - 10f, pendingSigPaint)
+        }
         canvas.drawLine(rightX - 102f, signLineY, rightX + 102f, signLineY, signLinePaint)
         drawCenteredFittedSingleLine(canvas, rightSigner.name, rightX, signLineY + 15f, 200f, metaValuePaint, minSize = 9f)
         drawCenteredFittedSingleLine(canvas, rightSigner.title, rightX, signLineY + 28f, 200f, signerTitlePaint, minSize = 7.5f)
+
+        // Subtle Pending Approval Banner Stamp on unsigned/partially signed certificates
+        if (!isDemoDoc && record.isPendingSignatureApproval) {
+            val stampPaint = Paint().apply {
+                color = Color.parseColor("#B45309")
+                textSize = 10.5f
+                isAntiAlias = true
+                typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD)
+                textAlign = Paint.Align.CENTER
+            }
+            canvas.drawText(
+                "DRAFT • AWAITING OFFICIAL SIGNATURES (${record.signatureCount}/2) • NOT YET VALID",
+                cx,
+                396f,
+                stampPaint
+            )
+        }
 
         // Bottom Footer: Verification ID & URL
         val footerPaint = Paint().apply {

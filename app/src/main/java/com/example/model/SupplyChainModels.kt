@@ -24,6 +24,8 @@ enum class ClassStatus {
 }
 
 enum class CertificateStatus {
+    PENDING_SIGNATURES,
+    PARTIALLY_SIGNED,
     VALID,
     REVOKED,
     NOT_FOUND
@@ -344,15 +346,32 @@ data class CertificateRecord(
     val institutionName: String,
     val officialWebsite: String = "www.isceb.org",
     val authorizedSigner: String,
-    val status: CertificateStatus = CertificateStatus.VALID,
+    val status: CertificateStatus = CertificateStatus.PENDING_SIGNATURES,
     val revocationReason: String? = null,
     val revocationTimestamp: Long? = null,
     val completedClassesCount: Int,
     val totalRequiredClasses: Int,
     val filePath: String? = null,
     val studentCode: String = "",
-    val verificationUrl: String = "https://www.isceb.org/verify/$certificateId"
-)
+    val verificationUrl: String = "https://www.isceb.org/verify/$certificateId",
+    val ceoSigned: Boolean = false,
+    val ceoSignedBy: String = "",
+    val ceoSignedUid: String = "",
+    val ceoSignedAtMs: Long = 0L,
+    val founderSigned: Boolean = false,
+    val founderSignedBy: String = "",
+    val founderSignedUid: String = "",
+    val founderSignedAtMs: Long = 0L
+) {
+    val signatureCount: Int
+        get() = (if (ceoSigned) 1 else 0) + (if (founderSigned) 1 else 0)
+
+    val isFullySigned: Boolean
+        get() = ceoSigned && founderSigned
+
+    val isPendingSignatureApproval: Boolean
+        get() = status == CertificateStatus.PENDING_SIGNATURES || status == CertificateStatus.PARTIALLY_SIGNED
+}
 
 data class CertificateEligibility(
     val isEligible: Boolean,

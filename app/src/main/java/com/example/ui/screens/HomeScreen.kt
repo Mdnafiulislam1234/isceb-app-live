@@ -64,6 +64,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil.compose.AsyncImage
+import com.example.BuildConfig
 import com.example.model.AppUpdateInfo
 import com.example.model.CourseClass
 import com.example.model.CourseModule
@@ -119,6 +120,7 @@ fun HomeScreen(
     onPhoneInstallClick: () -> Unit = {},
     onConnectCloudSyncClick: () -> Unit = {},
     onUpdateApkClick: (String) -> Unit = {},
+    isPlayStoreBuild: Boolean = !BuildConfig.DEBUG,
     founderProfile: FounderProfile = FounderProfile(),
     developerProfile: DeveloperProfile = DeveloperProfile(),
     membersCount: Int = 1,
@@ -760,7 +762,11 @@ fun HomeScreen(
                                     Spacer(modifier = Modifier.width(10.dp))
                                     Column {
                                         Text(
-                                            text = "New App Version Available (APK v${appUpdateInfo.latestAvailableApkVersionName})",
+                                            text = if (isPlayStoreBuild) {
+                                                "New Version Available on Google Play (v${appUpdateInfo.latestAvailableApkVersionName})"
+                                            } else {
+                                                "New App Version Available (APK v${appUpdateInfo.latestAvailableApkVersionName})"
+                                            },
                                             fontWeight = FontWeight.Bold,
                                             color = Color.White,
                                             fontSize = 12.5.sp
@@ -783,7 +789,7 @@ fun HomeScreen(
                                     modifier = Modifier.testTag("btn_update_apk_home")
                                 ) {
                                     Text(
-                                        text = "Download & Install",
+                                        text = if (isPlayStoreBuild) "Update on Play" else "Download & Install",
                                         fontWeight = FontWeight.Bold,
                                         fontSize = 11.sp
                                     )

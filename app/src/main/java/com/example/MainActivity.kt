@@ -595,8 +595,12 @@ fun MainAppContent(viewModel: SupplyChainViewModel) {
                                 onPhoneInstallClick = { showPhoneInstallDialog = true },
                                 onConnectCloudSyncClick = triggerGoogleSignIn,
                                 onUpdateApkClick = { _ ->
-                                    showPhoneInstallDialog = true
-                                    viewModel.downloadLatestApk()
+                                    if (BuildConfig.DEBUG) {
+                                        showPhoneInstallDialog = true
+                                        viewModel.downloadLatestApk()
+                                    } else {
+                                        openApkDownloadUrl(com.example.model.AppUpdateConfig.DEFAULT_PLAY_STORE_URL)
+                                    }
                                 },
                                 founderProfile = founderProfile,
                                 developerProfile = developerProfile,
@@ -1060,7 +1064,10 @@ fun MainAppContent(viewModel: SupplyChainViewModel) {
                         },
                         onDownloadCertificatePdf = startDownloadCertificatePdf,
                         onApproveStudent = { userId -> viewModel.adminApproveStudent(userId) },
-                        onRejectStudent = { userId -> viewModel.adminRejectStudent(userId) }
+                        onRejectStudent = { userId -> viewModel.adminRejectStudent(userId) },
+                        onApproveCertificateSignature = { certId, role ->
+                            viewModel.approveCertificateSignature(certId, role)
+                        }
                     )
                 }
 
@@ -1579,7 +1586,13 @@ fun MainAppContent(viewModel: SupplyChainViewModel) {
             apkDownloadState = apkDownloadState,
             cloudAuthEmail = cloudAuthUser?.email,
             onOpenApkDownloadUrl = openApkDownloadUrl,
-            onDownloadLatestApk = { viewModel.downloadLatestApk() },
+            onDownloadLatestApk = {
+                if (BuildConfig.DEBUG) {
+                    viewModel.downloadLatestApk()
+                } else {
+                    openApkDownloadUrl(com.example.model.AppUpdateConfig.DEFAULT_PLAY_STORE_URL)
+                }
+            },
             onCancelApkDownload = { viewModel.cancelApkDownload() },
             onInstallDownloadedApk = handleInstallDownloadedApk,
             onConnectGoogleSync = triggerGoogleSignIn

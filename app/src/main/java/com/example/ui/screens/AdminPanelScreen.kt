@@ -136,12 +136,21 @@ fun AdminPanelScreen(
     onDownloadCertificatePdf: (CertificateRecord) -> Unit = onOpenCertificatePdf,
     onApproveStudent: (userId: String) -> Unit = {},
     onRejectStudent: (userId: String) -> Unit = {},
+    onApproveCertificateSignature: (certId: String, signatoryRole: String) -> Unit = { _, _ -> },
     modifier: Modifier = Modifier
 ) {
     BackHandler { onBack() }
 
     var selectedTab by remember { mutableIntStateOf(0) }
-    val tabs = listOf("Overview", "Users", "Certificates", "Audit")
+    val pendingCeoSigsCount = issuedCertificates.count { it.status != CertificateStatus.REVOKED && !it.ceoSigned }
+    val pendingFounderSigsCount = issuedCertificates.count { it.status != CertificateStatus.REVOKED && !it.founderSigned }
+    val pendingAnySigsCount = issuedCertificates.count { it.isPendingSignatureApproval }
+    val tabs = listOf(
+        "Overview",
+        "Users",
+        if (pendingAnySigsCount > 0) "Certs ($pendingAnySigsCount)" else "Certificates",
+        "Audit"
+    )
 
     var showTeacherForm by remember { mutableStateOf(false) }
     var teacherName by remember { mutableStateOf("") }
@@ -301,6 +310,40 @@ fun AdminPanelScreen(
                             AdminMetricTile("Valid Certificates", "$validCerts", Modifier.weight(1f))
                         }
                         AdminMetricTile("Pending Assignment Grading", "$pendingGrades", Modifier.fillMaxWidth())
+
+                        if (pendingAnySigsCount > 0) {
+                            Card(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .testTag("card_admin_overview_pending_sigs"),
+                                shape = RoundedCornerShape(14.dp),
+                                colors = CardDefaults.cardColors(containerColor = Color(0xFFFFF7ED))
+                            ) {
+                                Column(
+                                    modifier = Modifier.padding(14.dp),
+                                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                                ) {
+                                    Text(
+                                        text = "Certificate Signature Notifications ($pendingAnySigsCount)",
+                                        fontWeight = FontWeight.Bold,
+                                        fontSize = 13.5.sp,
+                                        color = Color(0xFF9A3412)
+                                    )
+                                    Text(
+                                        text = "Hasina Akter Khan (Chairman & CEO): $pendingCeoSigsCount pending  •  Md. Amirul Islam (Founder): $pendingFounderSigsCount pending",
+                                        fontSize = 11.5.sp,
+                                        color = Color(0xFF7C2D12)
+                                    )
+                                    Button(
+                                        onClick = { selectedTab = 2 },
+                                        colors = ButtonDefaults.buttonColors(containerColor = NavyPrimary, contentColor = GoldMetallic),
+                                        modifier = Modifier.heightIn(min = 48.dp)
+                                    ) {
+                                        Text("Review & Sign Certificates", fontSize = 11.5.sp, fontWeight = FontWeight.Bold)
+                                    }
+                                }
+                            }
+                        }
 
                         if (pendingApprovalCount > 0) {
                             Card(
@@ -1127,6 +1170,75 @@ fun AdminPanelScreen(
                 }
 
                 item {
+                    Card(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 16.dp)
+                            .testTag("card_admin_dual_signature_notifications"),
+                        shape = RoundedCornerShape(14.dp),
+                        colors = CardDefaults.cardColors(
+                            containerColor = if (pendingAnySigsCount > 0) Color(0xFFFFFBEB) else Color(0xFFF0FDF4)
+                        )
+                    ) {
+                        Column(
+                            modifier = Modifier.padding(14.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Text(
+                                text = "Dual-Signature Approval Queue",
+                                fontWeight = FontWeight.Bold,
+                                fontSize = 14.sp,
+                                color = NavyDark
+                            )
+                            Text(
+                                text = "Certificates generate unsigned and remain NOT VALID until both Chairman & CEO and Founder approve and attach their signatures.",
+                                fontSize = 11.sp,
+                                color = Color(0xFF475569)
+                            )
+                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+                                Surface(
+                                    shape = RoundedCornerShape(10.dp),
+                                    color = if (pendingCeoSigsCount > 0) Color(0xFFFEF3C7) else Color(0xFFDCFCE7),
+                                    modifier = Modifier.weight(1f)
+                                ) {
+                                    Column(modifier = Modifier.padding(10.dp)) {
+                                        Text("Chairman & CEO", fontSize = 10.sp, fontWeight = FontWeight.Bold, color = NavyDark)
+                                        Text("Hasina Akter Khan", fontSize = 11.sp, color = Color(0xFF334155))
+                                        Text(
+                                            text = if (pendingCeoSigsCount > 0) "$pendingCeoSigsCount Pending" else "All Signed",
+                                            fontSize = 11.5.sp,
+                                            fontWeight = FontWeight.ExtraBold,
+                                            color = if (pendingCeoSigsCount > 0) Color(0xFFB45309) else SuccessGreen
+                                        )
+                                    }
+                                }
+                                Surface(
+                                    shape = RoundedCornerShape(10.dp),
+                                    color = if (pendingFounderSigsCount > 0) Color(0xFFFEF3C7) else Color(0xFFDCFCE7),
+                                    modifier = Modifier.weight(1f)
+                                ) {
+                                    Column(modifier = Modifier.padding(10.dp)) {
+                                        Text("Founder of ISCEB", fontSize = 10.sp, fontWeight = FontWeight.Bold, color = NavyDark)
+                                        Text("Md. Amirul Islam", fontSize = 11.sp, color = Color(0xFF334155))
+                                        Text(
+                                            text = if (pendingFounderSigsCount > 0) "$pendingFounderSigsCount Pending" else "All Signed",
+                                            fontSize = 11.5.sp,
+                                            fontWeight = FontWeight.ExtraBold,
+                                            color = if (pendingFounderSigsCount > 0) Color(0xFFB45309) else SuccessGreen
+                                        )
+                                    }
+                                }
+                            }
+                            Text(
+                                text = "Note: Placeholder signatures are currently active and can be swapped with real scanned PNG signatures anytime.",
+                                fontSize = 10.sp,
+                                color = Color(0xFF64748B)
+                            )
+                        }
+                    }
+                }
+
+                item {
                     Text(
                         text = "Issued Certificates Registry (${issuedCertificates.size})",
                         fontWeight = FontWeight.Bold,
@@ -1155,6 +1267,24 @@ fun AdminPanelScreen(
                     }
                 } else {
                     items(issuedCertificates, key = { it.certificateId }) { cert ->
+                        val pillBg = when (cert.status) {
+                            CertificateStatus.VALID -> Color(0xFFDCFCE7)
+                            CertificateStatus.PENDING_SIGNATURES -> Color(0xFFFEF3C7)
+                            CertificateStatus.PARTIALLY_SIGNED -> Color(0xFFDBEAFE)
+                            else -> Color(0xFFFEE2E2)
+                        }
+                        val pillFg = when (cert.status) {
+                            CertificateStatus.VALID -> SuccessGreen
+                            CertificateStatus.PENDING_SIGNATURES -> Color(0xFFB45309)
+                            CertificateStatus.PARTIALLY_SIGNED -> Color(0xFF1D4ED8)
+                            else -> DangerRed
+                        }
+                        val pillText = when (cert.status) {
+                            CertificateStatus.VALID -> "VALID (2/2)"
+                            CertificateStatus.PENDING_SIGNATURES -> "PENDING (0/2)"
+                            CertificateStatus.PARTIALLY_SIGNED -> "PARTIAL (1/2)"
+                            else -> cert.status.name
+                        }
                         Card(
                             modifier = Modifier
                                 .fillMaxWidth()
@@ -1190,14 +1320,44 @@ fun AdminPanelScreen(
                                     }
                                     Surface(
                                         shape = RoundedCornerShape(8.dp),
-                                        color = if (cert.status == CertificateStatus.VALID) Color(0xFFDCFCE7) else Color(0xFFFEE2E2)
+                                        color = pillBg
                                     ) {
                                         Text(
-                                            text = cert.status.name,
+                                            text = pillText,
                                             fontSize = 10.sp,
                                             fontWeight = FontWeight.Bold,
-                                            color = if (cert.status == CertificateStatus.VALID) SuccessGreen else DangerRed,
+                                            color = pillFg,
                                             modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
+                                        )
+                                    }
+                                }
+                                Spacer(modifier = Modifier.height(6.dp))
+                                FlowRow(
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                                ) {
+                                    Surface(
+                                        shape = RoundedCornerShape(6.dp),
+                                        color = if (cert.ceoSigned) Color(0xFFDCFCE7) else Color(0xFFFEF3C7)
+                                    ) {
+                                        Text(
+                                            text = if (cert.ceoSigned) "CEO Signed ✓" else "CEO Signature Pending",
+                                            fontSize = 10.sp,
+                                            fontWeight = FontWeight.Bold,
+                                            color = if (cert.ceoSigned) SuccessGreen else Color(0xFFB45309),
+                                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
+                                        )
+                                    }
+                                    Surface(
+                                        shape = RoundedCornerShape(6.dp),
+                                        color = if (cert.founderSigned) Color(0xFFDCFCE7) else Color(0xFFFEF3C7)
+                                    ) {
+                                        Text(
+                                            text = if (cert.founderSigned) "Founder Signed ✓" else "Founder Signature Pending",
+                                            fontSize = 10.sp,
+                                            fontWeight = FontWeight.Bold,
+                                            color = if (cert.founderSigned) SuccessGreen else Color(0xFFB45309),
+                                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
                                         )
                                     }
                                 }
@@ -1209,8 +1369,41 @@ fun AdminPanelScreen(
                                         modifier = Modifier.padding(top = 4.dp)
                                     )
                                 }
+                                if (cert.status != CertificateStatus.REVOKED && (!cert.ceoSigned || !cert.founderSigned)) {
+                                    Spacer(modifier = Modifier.height(8.dp))
+                                    FlowRow(
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                                    ) {
+                                        if (!cert.ceoSigned) {
+                                            Button(
+                                                onClick = { onApproveCertificateSignature(cert.certificateId, "CEO") },
+                                                colors = ButtonDefaults.buttonColors(containerColor = NavyPrimary, contentColor = GoldMetallic),
+                                                modifier = Modifier
+                                                    .heightIn(min = 48.dp)
+                                                    .testTag("btn_admin_sign_ceo_${cert.certificateId}")
+                                            ) {
+                                                Text("Approve & Sign (CEO)", fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                                            }
+                                        }
+                                        if (!cert.founderSigned) {
+                                            Button(
+                                                onClick = { onApproveCertificateSignature(cert.certificateId, "FOUNDER") },
+                                                colors = ButtonDefaults.buttonColors(containerColor = GoldMetallic, contentColor = NavyDark),
+                                                modifier = Modifier
+                                                    .heightIn(min = 48.dp)
+                                                    .testTag("btn_admin_sign_founder_${cert.certificateId}")
+                                            ) {
+                                                Text("Approve & Sign (Founder)", fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                                            }
+                                        }
+                                    }
+                                }
                                 Spacer(modifier = Modifier.height(8.dp))
-                                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                FlowRow(
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                                ) {
                                     OutlinedButton(
                                         onClick = { onDownloadCertificatePdf(cert) },
                                         modifier = Modifier.heightIn(min = 48.dp)
@@ -1227,7 +1420,7 @@ fun AdminPanelScreen(
                                         Spacer(modifier = Modifier.width(4.dp))
                                         Text("Open", fontSize = 11.sp, color = NavyPrimary)
                                     }
-                                    if (cert.status == CertificateStatus.VALID) {
+                                    if (cert.status != CertificateStatus.REVOKED) {
                                         OutlinedButton(
                                             onClick = { onRevokeCertificate(cert) },
                                             modifier = Modifier

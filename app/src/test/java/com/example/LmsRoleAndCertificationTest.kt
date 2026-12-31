@@ -188,18 +188,53 @@ class LmsRoleAndCertificationTest {
 
         val issued = repository.generateCertificateForStudent()
         assertNotNull(issued)
+        assertEquals(CertificateStatus.PENDING_SIGNATURES, issued!!.status)
+        assertFalse(issued.ceoSigned)
+        assertFalse(issued.founderSigned)
+        assertEquals(0, issued.signatureCount)
         assertEquals(CertificationEligibilityStatus.CERTIFICATE_ISSUED, repository.evaluateCertificateEligibility().status)
 
-        // Revoke -> reinstate -> reissue
-        assertTrue(repository.revokeCertificate(issued!!.certificateId, "Audit review hold"))
+        // Revoke while pending -> reinstate returns to PENDING_SIGNATURES
+        assertTrue(repository.revokeCertificate(issued.certificateId, "Audit review hold"))
         assertEquals(CertificateStatus.REVOKED, repository.verifyCertificateById(issued.certificateId)?.status)
 
+        assertTrue(repository.reinstateCertificate(issued.certificateId))
+        assertEquals(CertificateStatus.PENDING_SIGNATURES, repository.verifyCertificateById(issued.certificateId)?.status)
+
+        // Dual-signature approval: CEO first -> PARTIALLY_SIGNED (1/2), Founder second -> VALID (2/2)
+        val afterCeo = repository.approveCertificateSignature(
+            certId = issued.certificateId,
+            signatoryRole = "CEO",
+            signerName = "Hasina Akter Khan",
+            signerUid = "admin-ceo"
+        )
+        assertNotNull(afterCeo)
+        assertEquals(CertificateStatus.PARTIALLY_SIGNED, afterCeo!!.status)
+        assertTrue(afterCeo.ceoSigned)
+        assertFalse(afterCeo.founderSigned)
+        assertEquals(1, afterCeo.signatureCount)
+
+        val afterFounder = repository.approveCertificateSignature(
+            certId = issued.certificateId,
+            signatoryRole = "FOUNDER",
+            signerName = "Md. Amirul Islam",
+            signerUid = "admin-2"
+        )
+        assertNotNull(afterFounder)
+        assertEquals(CertificateStatus.VALID, afterFounder!!.status)
+        assertTrue(afterFounder.isFullySigned)
+        assertEquals(2, afterFounder.signatureCount)
+
+        // Revoke signed cert -> reinstate returns to VALID (2/2)
+        assertTrue(repository.revokeCertificate(issued.certificateId, "Secondary check"))
+        assertEquals(CertificateStatus.REVOKED, repository.verifyCertificateById(issued.certificateId)?.status)
         assertTrue(repository.reinstateCertificate(issued.certificateId))
         assertEquals(CertificateStatus.VALID, repository.verifyCertificateById(issued.certificateId)?.status)
 
         val reissued = repository.reissueCertificateForStudent(student.id, "Name spelling correction")
         assertNotNull(reissued)
         assertTrue(reissued!!.certificateId.startsWith("ISCEB-SCM-"))
+        assertEquals(CertificateStatus.PENDING_SIGNATURES, reissued.status)
 
         val log = repository.recordAuditLog("CERTIFICATE_REISSUED", reissued.certificateId, "Re-issued certificate")
         assertTrue(repository.auditLogs.value.any { it.logId == log.logId })
@@ -342,7 +377,9 @@ class LmsRoleAndCertificationTest {
         assertTrue(repository.evaluateCertificateEligibility(approved.id).isEligible)
         val cert = repository.generateCertificateForStudent(approved.id)
         assertNotNull(cert)
-        assertEquals(CertificateStatus.VALID, cert!!.status)
+        assertEquals(CertificateStatus.PENDING_SIGNATURES, cert!!.status)
+        assertFalse(cert.ceoSigned)
+        assertFalse(cert.founderSigned)
     }
 }
 

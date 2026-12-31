@@ -346,14 +346,42 @@ class ExampleRobolectricTest {
         assertTrue(cert!!.certificateId.startsWith("ISCEB-SCM-"))
         assertEquals("ISCEB", cert.institutionName)
         assertEquals("www.isceb.org", cert.officialWebsite)
-        assertEquals(CertificateStatus.VALID, cert.status)
+        assertEquals(CertificateStatus.PENDING_SIGNATURES, cert.status)
+        assertFalse(cert.ceoSigned)
+        assertFalse(cert.founderSigned)
         assertNotNull(cert.filePath)
         assertTrue(File(cert.filePath!!).exists())
 
-        // Verify by Certificate ID
+        // Verify by Certificate ID before signatures are approved
+        val pendingVerified = repository.verifyCertificateById(cert.certificateId)
+        assertNotNull(pendingVerified)
+        assertEquals(CertificateStatus.PENDING_SIGNATURES, pendingVerified!!.status)
+        assertEquals(cert.certificateId, pendingVerified.certificateId)
+
+        // Approve both CEO & Founder signatures -> becomes VALID (2/2)
+        val partialCert = repository.approveCertificateSignature(
+            certId = cert.certificateId,
+            signatoryRole = "CEO",
+            signerName = "Hasina Akter Khan",
+            signerUid = "admin-ceo"
+        )
+        assertNotNull(partialCert)
+        assertEquals(CertificateStatus.PARTIALLY_SIGNED, partialCert!!.status)
+
+        val fullySigned = repository.approveCertificateSignature(
+            certId = cert.certificateId,
+            signatoryRole = "FOUNDER",
+            signerName = "Md. Amirul Islam",
+            signerUid = "admin-2"
+        )
+        assertNotNull(fullySigned)
+        assertEquals(CertificateStatus.VALID, fullySigned!!.status)
+
+        // Verify by Certificate ID after dual approval
         val verifiedCert = repository.verifyCertificateById(cert.certificateId)
         assertNotNull(verifiedCert)
         assertEquals(CertificateStatus.VALID, verifiedCert!!.status)
+        assertTrue(verifiedCert.isFullySigned)
         assertEquals(cert.certificateId, verifiedCert.certificateId)
 
         // Revocation by Admin

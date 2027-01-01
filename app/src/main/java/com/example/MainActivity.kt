@@ -562,6 +562,10 @@ fun MainAppContent(viewModel: SupplyChainViewModel) {
                         ) {
                             when (val screen = currentScreen) {
                 is Screen.Main -> {
+                    val isGuestPreview = !isAdmin && !isTeacher && currentUser.id == "guest-unauthenticated"
+                    val guestUnlockedClassIds = remember(modules, classes) {
+                        com.example.data.SupplyChainRepository.computeGuestUnlockedClassIds(modules, classes)
+                    }
                     val isUnapprovedStudentSession = !isAdmin && !isTeacher &&
                         currentUser.id != "guest-unauthenticated" &&
                         !currentUser.isApprovedStudent
@@ -621,6 +625,9 @@ fun MainAppContent(viewModel: SupplyChainViewModel) {
                                 onOpenDiscussionBox = { viewModel.navigateTo(Screen.DiscussionBox) },
                                 onOpenAdminGovernance = handleOpenAdminGovernance,
                                 isPendingApproval = isUnapprovedStudentSession,
+                                isGuestPreview = isGuestPreview,
+                                guestUnlockedClassIds = guestUnlockedClassIds,
+                                onSignInClick = { viewModel.setTab(NavTab.PROFILE) },
                                 appInstallStats = appInstallStats
                             )
                         }
@@ -634,7 +641,10 @@ fun MainAppContent(viewModel: SupplyChainViewModel) {
                                 onDeleteModule = { mod ->
                                     viewModel.deleteConfirmation.value = "Module: ${mod.title}" to mod.id
                                 },
-                                onCreateModuleClick = { viewModel.showCreateModuleDialog.value = true }
+                                onCreateModuleClick = { viewModel.showCreateModuleDialog.value = true },
+                                isGuestPreview = isGuestPreview,
+                                guestUnlockedClassIds = guestUnlockedClassIds,
+                                onSignInClick = { viewModel.setTab(NavTab.PROFILE) }
                             )
                         }
                         NavTab.MY_LEARNING -> {
@@ -667,7 +677,9 @@ fun MainAppContent(viewModel: SupplyChainViewModel) {
                                 onDownloadDemoCertificatePdf = {
                                     startDownloadCertificatePdf(viewModel.createDemoCertificateRecord())
                                 },
-                                isPendingApproval = isUnapprovedStudentSession
+                                isPendingApproval = isUnapprovedStudentSession,
+                                isGuestPreview = isGuestPreview,
+                                guestUnlockedClassIds = guestUnlockedClassIds
                             )
                         }
                         NavTab.MEMBERS -> {
@@ -847,7 +859,10 @@ fun MainAppContent(viewModel: SupplyChainViewModel) {
                                 } else {
                                     quickCreateAssignmentModuleId = targetModule.id
                                 }
-                            }
+                            },
+                            isGuestPreview = !isAdmin && !isTeacher && currentUser.id == "guest-unauthenticated",
+                            guestUnlockedClassIds = com.example.data.SupplyChainRepository.computeGuestUnlockedClassIds(modules, classes),
+                            onSignInClick = { viewModel.setTab(NavTab.PROFILE) }
                         )
                     } else {
                         viewModel.handleBack()
@@ -924,7 +939,10 @@ fun MainAppContent(viewModel: SupplyChainViewModel) {
                             },
                             isPendingApproval = !isAdmin && !isTeacher &&
                                 currentUser.id != "guest-unauthenticated" &&
-                                !currentUser.isApprovedStudent
+                                !currentUser.isApprovedStudent,
+                            isGuestPreview = !isAdmin && !isTeacher && currentUser.id == "guest-unauthenticated",
+                            guestUnlockedClassIds = com.example.data.SupplyChainRepository.computeGuestUnlockedClassIds(modules, classes),
+                            onSignInClick = { viewModel.setTab(NavTab.PROFILE) }
                         )
                     } else {
                         viewModel.handleBack()

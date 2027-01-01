@@ -39,6 +39,7 @@ import com.example.ui.icons.Download
 import com.example.ui.icons.DownloadDone
 import com.example.ui.icons.Image
 import androidx.compose.material.icons.filled.Info
+import androidx.compose.material.icons.filled.Lock
 import com.example.ui.icons.OpenInNew
 import com.example.ui.icons.PlayCircle
 import com.example.ui.icons.Quiz
@@ -130,9 +131,95 @@ fun ClassDetailScreen(
     onPdfPageStudyTick: (currentPage: Int, totalPages: Int, activeDeltaSec: Long, idleDeltaSec: Long) -> Unit = { _, _, _, _ -> },
     onVideoPlaybackProgress: (positionMs: Long, durationMs: Long, isPlaying: Boolean) -> Unit = { _, _, _ -> },
     isPendingApproval: Boolean = false,
+    isGuestPreview: Boolean = false,
+    guestUnlockedClassIds: Set<String> = emptySet(),
+    onSignInClick: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     BackHandler { onBack() }
+
+    if (isGuestPreview && !canManageClass && courseClass.id !in guestUnlockedClassIds) {
+        Column(
+            modifier = modifier
+                .fillMaxSize()
+                .background(BgLight)
+                .padding(24.dp),
+            verticalArrangement = Arrangement.Center,
+            horizontalAlignment = Alignment.CenterHorizontally
+        ) {
+            Card(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("card_class_guest_locked_gate"),
+                colors = CardDefaults.cardColors(containerColor = Color.White),
+                border = androidx.compose.foundation.BorderStroke(1.5.dp, Color(0xFFCBD5E1)),
+                shape = RoundedCornerShape(20.dp),
+                elevation = CardDefaults.cardElevation(defaultElevation = 3.dp)
+            ) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(24.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .size(56.dp)
+                            .clip(CircleShape)
+                            .background(Color(0xFFF1F5F9)),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.Lock,
+                            contentDescription = "Locked class",
+                            tint = NavyPrimary,
+                            modifier = Modifier.size(28.dp)
+                        )
+                    }
+                    Text(
+                        text = "Class Locked in Guest Preview",
+                        style = MaterialTheme.typography.titleMedium.copy(
+                            fontWeight = FontWeight.ExtraBold,
+                            color = NavyPrimary
+                        )
+                    )
+                    Text(
+                        text = "Guest Preview includes only the first 3 demo classes (Lectures 01–03). Sign in or register as an ISCEB student on your Profile to unlock all remaining classes.",
+                        style = MaterialTheme.typography.bodySmall.copy(
+                            color = Color(0xFF475569),
+                            lineHeight = 18.sp
+                        )
+                    )
+                    Button(
+                        onClick = onSignInClick,
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = NavyPrimary,
+                            contentColor = GoldMetallic
+                        ),
+                        shape = RoundedCornerShape(10.dp),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(min = 48.dp)
+                            .testTag("btn_guest_locked_gate_signin")
+                    ) {
+                        Text("Sign In / Register to Unlock", fontWeight = FontWeight.Bold)
+                    }
+                    OutlinedButton(
+                        onClick = onBack,
+                        shape = RoundedCornerShape(10.dp),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(min = 48.dp)
+                            .testTag("btn_guest_locked_gate_back")
+                    ) {
+                        Text("Back to Classes", color = NavyPrimary, fontWeight = FontWeight.SemiBold)
+                    }
+                }
+            }
+        }
+        return
+    }
 
     val sortedClasses = allModuleClasses.sortedBy { it.orderIndex }
     val currentIndex = sortedClasses.indexOfFirst { it.id == courseClass.id }
@@ -164,6 +251,40 @@ fun ClassDetailScreen(
         contentPadding = PaddingValues(bottom = 100.dp),
         verticalArrangement = Arrangement.spacedBy(16.dp)
     ) {
+        if (isGuestPreview && !canManageClass && courseClass.id in guestUnlockedClassIds) {
+            item {
+                Surface(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp)
+                        .testTag("badge_class_detail_guest_demo"),
+                    color = Color(0xFFFFFBEB),
+                    border = androidx.compose.foundation.BorderStroke(1.dp, GoldMetallic),
+                    shape = RoundedCornerShape(12.dp)
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.Info,
+                            contentDescription = null,
+                            tint = GoldDark,
+                            modifier = Modifier.size(16.dp)
+                        )
+                        Text(
+                            text = "Guest Free Demo Class • Only the first 3 classes are unlocked. Sign in on Profile for full access.",
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            color = NavyPrimary,
+                            lineHeight = 15.sp
+                        )
+                    }
+                }
+            }
+        }
+
         // Top Header
         item {
             Card(
@@ -968,10 +1089,29 @@ fun ClassDetailScreen(
                 Spacer(modifier = Modifier.width(12.dp))
 
                 if (nextClass != null) {
-                    Button(onClick = { onNavigateClass(nextClass) }, modifier = Modifier.weight(1f), colors = ButtonDefaults.buttonColors(containerColor = NavySecondary, contentColor = GoldMetallic), shape = RoundedCornerShape(10.dp)) {
-                        Text("Next Lesson", fontSize = 12.sp)
-                        Spacer(modifier = Modifier.width(4.dp))
-                        Icon(imageVector = Icons.AutoMirrored.Filled.ArrowForward, contentDescription = null, modifier = Modifier.size(14.dp))
+                    val isNextGuestLocked = isGuestPreview && !canManageClass && nextClass.id !in guestUnlockedClassIds
+                    Button(
+                        onClick = {
+                            if (isNextGuestLocked) onSignInClick() else onNavigateClass(nextClass)
+                        },
+                        modifier = Modifier
+                            .weight(1f)
+                            .heightIn(min = 48.dp),
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = if (isNextGuestLocked) Color(0xFF475569) else NavySecondary,
+                            contentColor = if (isNextGuestLocked) Color.White else GoldMetallic
+                        ),
+                        shape = RoundedCornerShape(10.dp)
+                    ) {
+                        if (isNextGuestLocked) {
+                            Icon(imageVector = Icons.Default.Lock, contentDescription = null, modifier = Modifier.size(14.dp))
+                            Spacer(modifier = Modifier.width(4.dp))
+                            Text("Unlock Next", fontSize = 12.sp)
+                        } else {
+                            Text("Next Lesson", fontSize = 12.sp)
+                            Spacer(modifier = Modifier.width(4.dp))
+                            Icon(imageVector = Icons.AutoMirrored.Filled.ArrowForward, contentDescription = null, modifier = Modifier.size(14.dp))
+                        }
                     }
                 } else {
                     Spacer(modifier = Modifier.weight(1f))

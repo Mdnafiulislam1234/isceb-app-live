@@ -12,7 +12,9 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
@@ -20,7 +22,10 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.Search
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.FilterChip
@@ -69,6 +74,9 @@ fun ModulesScreen(
     onEditModule: (CourseModule) -> Unit,
     onDeleteModule: (CourseModule) -> Unit,
     onCreateModuleClick: () -> Unit,
+    isGuestPreview: Boolean = false,
+    guestUnlockedClassIds: Set<String> = emptySet(),
+    onSignInClick: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     var searchQuery by remember { mutableStateOf("") }
@@ -138,9 +146,61 @@ fun ModulesScreen(
                     ) {
                         IscebPageHeroBanner(
                             title = "Courses & Lectures",
-                            subtitle = "12 Modules • 48 Structured Classes",
+                            subtitle = if (isGuestPreview) "Guest Preview • First 3 Demo Classes Unlocked" else "12 Modules • 48 Structured Classes",
                             iconType = PageHeroIconType.BOOK
                         )
+
+                        if (isGuestPreview) {
+                            Spacer(modifier = Modifier.height(10.dp))
+                            Card(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .testTag("card_modules_guest_preview"),
+                                colors = CardDefaults.cardColors(containerColor = Color(0xFFFFFBEB)),
+                                border = androidx.compose.foundation.BorderStroke(1.dp, GoldMetallic),
+                                shape = RoundedCornerShape(14.dp)
+                            ) {
+                                Column(
+                                    modifier = Modifier.padding(14.dp),
+                                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                                ) {
+                                    Row(verticalAlignment = Alignment.CenterVertically) {
+                                        Icon(
+                                            imageVector = Icons.Default.Lock,
+                                            contentDescription = null,
+                                            tint = GoldDark,
+                                            modifier = Modifier.size(16.dp)
+                                        )
+                                        Spacer(modifier = Modifier.width(6.dp))
+                                        Text(
+                                            text = "Guest Preview: 3 Free Demo Classes Only",
+                                            fontWeight = FontWeight.ExtraBold,
+                                            fontSize = 13.sp,
+                                            color = NavyPrimary
+                                        )
+                                    }
+                                    Text(
+                                        text = "You can preview only the first 3 classes (Lectures 01–03). All remaining classes stay locked until you sign in or register on your Profile.",
+                                        fontSize = 11.5.sp,
+                                        color = Color(0xFF475569),
+                                        lineHeight = 16.sp
+                                    )
+                                    Button(
+                                        onClick = onSignInClick,
+                                        colors = ButtonDefaults.buttonColors(
+                                            containerColor = NavyPrimary,
+                                            contentColor = GoldMetallic
+                                        ),
+                                        shape = RoundedCornerShape(10.dp),
+                                        modifier = Modifier
+                                            .heightIn(min = 48.dp)
+                                            .testTag("btn_guest_signin_modules")
+                                    ) {
+                                        Text("Sign In / Register to Unlock All", fontWeight = FontWeight.Bold, fontSize = 12.sp)
+                                    }
+                                }
+                            }
+                        }
 
                         Spacer(modifier = Modifier.height(12.dp))
 
@@ -280,6 +340,8 @@ fun ModulesScreen(
                                     rowModules = rowMods,
                                     classes = visibleClasses,
                                     isAdmin = isAdmin,
+                                    isGuestPreview = isGuestPreview,
+                                    guestUnlockedClassIds = guestUnlockedClassIds,
                                     onModuleClick = onModuleClick,
                                     onEditModule = onEditModule,
                                     onDeleteModule = onDeleteModule
@@ -288,12 +350,15 @@ fun ModulesScreen(
                         } else {
                             items(part1Modules, key = { it.id }) { mod ->
                                 val modClasses = visibleClasses.filter { it.moduleId == mod.id }
+                                val demoCnt = if (isGuestPreview) modClasses.count { it.id in guestUnlockedClassIds } else 0
                                 Box(modifier = Modifier.padding(horizontal = 16.dp)) {
                                     ModuleCard(
                                         module = mod,
                                         totalClasses = modClasses.size,
                                         completedClasses = modClasses.count { it.isCompleted },
                                         isAdmin = isAdmin,
+                                        isGuestLocked = isGuestPreview && demoCnt == 0,
+                                        guestDemoCount = demoCnt,
                                         onClick = { onModuleClick(mod) },
                                         onEditClick = { onEditModule(mod) },
                                         onDeleteClick = { onDeleteModule(mod) }
@@ -319,6 +384,8 @@ fun ModulesScreen(
                                     rowModules = rowMods,
                                     classes = visibleClasses,
                                     isAdmin = isAdmin,
+                                    isGuestPreview = isGuestPreview,
+                                    guestUnlockedClassIds = guestUnlockedClassIds,
                                     onModuleClick = onModuleClick,
                                     onEditModule = onEditModule,
                                     onDeleteModule = onDeleteModule
@@ -327,12 +394,15 @@ fun ModulesScreen(
                         } else {
                             items(part2Modules, key = { it.id }) { mod ->
                                 val modClasses = visibleClasses.filter { it.moduleId == mod.id }
+                                val demoCnt = if (isGuestPreview) modClasses.count { it.id in guestUnlockedClassIds } else 0
                                 Box(modifier = Modifier.padding(horizontal = 16.dp)) {
                                     ModuleCard(
                                         module = mod,
                                         totalClasses = modClasses.size,
                                         completedClasses = modClasses.count { it.isCompleted },
                                         isAdmin = isAdmin,
+                                        isGuestLocked = isGuestPreview && demoCnt == 0,
+                                        guestDemoCount = demoCnt,
                                         onClick = { onModuleClick(mod) },
                                         onEditClick = { onEditModule(mod) },
                                         onDeleteClick = { onDeleteModule(mod) }
@@ -383,6 +453,8 @@ private fun ModuleGridRow(
     rowModules: List<CourseModule>,
     classes: List<CourseClass>,
     isAdmin: Boolean,
+    isGuestPreview: Boolean = false,
+    guestUnlockedClassIds: Set<String> = emptySet(),
     onModuleClick: (CourseModule) -> Unit,
     onEditModule: (CourseModule) -> Unit,
     onDeleteModule: (CourseModule) -> Unit
@@ -395,12 +467,15 @@ private fun ModuleGridRow(
     ) {
         rowModules.forEach { mod ->
             val modClasses = classes.filter { it.moduleId == mod.id }
+            val demoCnt = if (isGuestPreview) modClasses.count { it.id in guestUnlockedClassIds } else 0
             Box(modifier = Modifier.weight(1f)) {
                 ModuleCard(
                     module = mod,
                     totalClasses = modClasses.size,
                     completedClasses = modClasses.count { it.isCompleted },
                     isAdmin = isAdmin,
+                    isGuestLocked = isGuestPreview && demoCnt == 0,
+                    guestDemoCount = demoCnt,
                     onClick = { onModuleClick(mod) },
                     onEditClick = { onEditModule(mod) },
                     onDeleteClick = { onDeleteModule(mod) }

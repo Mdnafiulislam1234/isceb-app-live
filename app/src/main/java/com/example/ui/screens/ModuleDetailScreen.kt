@@ -27,6 +27,7 @@ import com.example.ui.icons.Assignment
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Edit
+import androidx.compose.material.icons.filled.Lock
 import com.example.ui.icons.Quiz
 import androidx.compose.material.icons.filled.Star
 import androidx.compose.material3.Button
@@ -94,6 +95,9 @@ fun ModuleDetailScreen(
     attemptsUsedCount: Int = 0,
     onCreateOrEditExam: () -> Unit = {},
     onCreateOrEditAssignment: () -> Unit = {},
+    isGuestPreview: Boolean = false,
+    guestUnlockedClassIds: Set<String> = emptySet(),
+    onSignInClick: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     BackHandler { onBack() }
@@ -260,6 +264,74 @@ fun ModuleDetailScreen(
                         color = GoldMetallic,
                         trackColor = NavySurface
                     )
+                }
+            }
+        }
+
+        if (isGuestPreview) {
+            item {
+                val demoInModule = moduleClasses.count { it.id in guestUnlockedClassIds }
+                Card(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp)
+                        .testTag("card_module_detail_guest_banner"),
+                    colors = CardDefaults.cardColors(
+                        containerColor = if (demoInModule > 0) Color(0xFFFFFBEB) else Color(0xFFF1F5F9)
+                    ),
+                    border = androidx.compose.foundation.BorderStroke(
+                        1.dp,
+                        if (demoInModule > 0) GoldMetallic else Color(0xFFCBD5E1)
+                    ),
+                    shape = RoundedCornerShape(14.dp)
+                ) {
+                    Column(
+                        modifier = Modifier.padding(14.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Icon(
+                                imageVector = Icons.Default.Lock,
+                                contentDescription = null,
+                                tint = if (demoInModule > 0) GoldDark else Color(0xFF475569),
+                                modifier = Modifier.size(16.dp)
+                            )
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text(
+                                text = if (demoInModule > 0) {
+                                    "Guest Preview: $demoInModule Free Demo Class(es) in this Module"
+                                } else {
+                                    "Module Locked in Guest Preview"
+                                },
+                                fontWeight = FontWeight.ExtraBold,
+                                fontSize = 13.sp,
+                                color = NavyPrimary
+                            )
+                        }
+                        Text(
+                            text = if (demoInModule > 0) {
+                                "Only the first 3 classes are unlocked for Guest Preview. All remaining classes require signing in or registering on your Profile."
+                            } else {
+                                "Guest Preview includes only the first 3 demo classes (Module 01, Lectures 01–03). Sign in or register to unlock this module."
+                            },
+                            fontSize = 11.5.sp,
+                            color = Color(0xFF475569),
+                            lineHeight = 16.sp
+                        )
+                        Button(
+                            onClick = onSignInClick,
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = NavyPrimary,
+                                contentColor = GoldMetallic
+                            ),
+                            shape = RoundedCornerShape(10.dp),
+                            modifier = Modifier
+                                .heightIn(min = 48.dp)
+                                .testTag("btn_guest_signin_module_detail")
+                        ) {
+                            Text("Sign In / Register to Unlock", fontWeight = FontWeight.Bold, fontSize = 12.sp)
+                        }
+                    }
                 }
             }
         }
@@ -578,6 +650,8 @@ fun ModuleDetailScreen(
         itemsIndexed(moduleClasses) { index, cls ->
             val isFirst = index == 0
             val isLast = index == moduleClasses.size - 1
+            val isGuestLockedCls = isGuestPreview && !canManageModule && cls.id !in guestUnlockedClassIds
+            val isGuestDemoCls = isGuestPreview && !canManageModule && cls.id in guestUnlockedClassIds
 
             Box(modifier = Modifier.padding(horizontal = 16.dp)) {
                 ClassCard(
@@ -585,6 +659,8 @@ fun ModuleDetailScreen(
                     isAdmin = canManageModule,
                     isFirst = isFirst,
                     isLast = isLast,
+                    isGuestLocked = isGuestLockedCls,
+                    isGuestDemo = isGuestDemoCls,
                     onClick = { onClassClick(cls) },
                     onToggleComplete = { onToggleComplete(cls) },
                     onToggleBookmark = { onToggleBookmark(cls) },

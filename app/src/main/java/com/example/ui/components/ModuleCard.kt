@@ -17,6 +17,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Edit
+import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.Icon
@@ -51,8 +52,11 @@ fun ModuleCard(
     onClick: () -> Unit,
     onEditClick: () -> Unit,
     onDeleteClick: () -> Unit,
+    isGuestLocked: Boolean = false,
+    guestDemoCount: Int = 0,
     modifier: Modifier = Modifier
 ) {
+    val effectiveLocked = isGuestLocked && !isAdmin
     val progressRatio = if (totalClasses > 0) completedClasses.toFloat() / totalClasses else 0f
     val isAllCompleted = totalClasses > 0 && completedClasses == totalClasses
     val completedTeal = Color(0xFF0F766E)
@@ -65,9 +69,9 @@ fun ModuleCard(
             .clickable { onClick() }
             .testTag("module_card_${module.id}"),
         shape = cardShape,
-        colors = CardDefaults.cardColors(containerColor = Color.White),
-        border = BorderStroke(1.dp, Color(0xFFD8E3F2)),
-        elevation = CardDefaults.cardElevation(defaultElevation = 2.dp)
+        colors = CardDefaults.cardColors(containerColor = if (effectiveLocked) Color(0xFFF8FAFC) else Color.White),
+        border = BorderStroke(1.dp, if (effectiveLocked) Color(0xFFCBD5E1) else Color(0xFFD8E3F2)),
+        elevation = CardDefaults.cardElevation(defaultElevation = if (effectiveLocked) 0.dp else 2.dp)
     ) {
         Column(
             modifier = Modifier
@@ -79,29 +83,31 @@ fun ModuleCard(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(12.dp)
             ) {
-                // Tall Deep Navy Badge: Module + Gold Numeral
+                // Tall Deep Navy Badge: Module + Gold Numeral (muted with lock when locked for Guest)
                 Box(
                     modifier = Modifier
                         .size(width = 60.dp, height = 58.dp)
                         .clip(RoundedCornerShape(13.dp))
                         .background(
-                            Brush.verticalGradient(
-                                listOf(Color(0xFF071D3C), Color(0xFF103261))
-                            )
+                            if (effectiveLocked) {
+                                Brush.verticalGradient(listOf(Color(0xFF64748B), Color(0xFF94A3B8)))
+                            } else {
+                                Brush.verticalGradient(listOf(Color(0xFF071D3C), Color(0xFF103261)))
+                            }
                         ),
                     contentAlignment = Alignment.Center
                 ) {
                     Column(horizontalAlignment = Alignment.CenterHorizontally) {
                         Text(
                             text = "MODULE",
-                            color = Color(0xFFDCE8F8),
+                            color = Color(0xFFE2E8F0),
                             fontWeight = FontWeight.Bold,
                             fontSize = 9.sp,
                             letterSpacing = 0.5.sp
                         )
                         Text(
                             text = String.format("%02d", module.number),
-                            color = Color(0xFFF2CB5D),
+                            color = if (effectiveLocked) Color.White else Color(0xFFF2CB5D),
                             fontWeight = FontWeight.ExtraBold,
                             fontSize = 20.sp,
                             lineHeight = 22.sp
@@ -226,33 +232,82 @@ fun ModuleCard(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(10.dp)
             ) {
-                Text(
-                    text = "$completedClasses / $totalClasses Done",
-                    style = MaterialTheme.typography.labelSmall.copy(
-                        color = if (isAllCompleted) completedTeal else Color(0xFF526780),
-                        fontWeight = if (isAllCompleted) FontWeight.Bold else FontWeight.SemiBold,
-                        fontSize = 11.sp
-                    )
-                )
+                when {
+                    effectiveLocked -> {
+                        Row(
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(999.dp))
+                                .background(Color(0xFFE2E8F0))
+                                .padding(horizontal = 9.dp, vertical = 4.dp)
+                                .testTag("badge_module_guest_locked_${module.id}"),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.Lock,
+                                contentDescription = "Locked for Guest",
+                                tint = Color(0xFF475569),
+                                modifier = Modifier.size(12.dp)
+                            )
+                            Spacer(modifier = Modifier.width(4.dp))
+                            Text(
+                                text = "LOCKED • Sign in to unlock all $totalClasses classes",
+                                color = Color(0xFF475569),
+                                fontWeight = FontWeight.Bold,
+                                fontSize = 10.5.sp,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                    }
+                    guestDemoCount > 0 && !isAdmin -> {
+                        Row(
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(999.dp))
+                                .background(Color(0xFFFEF3C7))
+                                .padding(horizontal = 9.dp, vertical = 4.dp)
+                                .testTag("badge_module_guest_demo_${module.id}"),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(
+                                text = "$guestDemoCount FREE DEMO • ${totalClasses - guestDemoCount} Locked",
+                                color = GoldDark,
+                                fontWeight = FontWeight.ExtraBold,
+                                fontSize = 10.5.sp,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                    }
+                    else -> {
+                        Text(
+                            text = "$completedClasses / $totalClasses Done",
+                            style = MaterialTheme.typography.labelSmall.copy(
+                                color = if (isAllCompleted) completedTeal else Color(0xFF526780),
+                                fontWeight = if (isAllCompleted) FontWeight.Bold else FontWeight.SemiBold,
+                                fontSize = 11.sp
+                            )
+                        )
 
-                LinearProgressIndicator(
-                    progress = { progressRatio },
-                    modifier = Modifier
-                        .weight(1f)
-                        .height(6.dp)
-                        .clip(RoundedCornerShape(999.dp)),
-                    color = if (isAllCompleted) completedTeal else GoldMetallic,
-                    trackColor = Color(0xFFE2EAF4)
-                )
+                        LinearProgressIndicator(
+                            progress = { progressRatio },
+                            modifier = Modifier
+                                .weight(1f)
+                                .height(6.dp)
+                                .clip(RoundedCornerShape(999.dp)),
+                            color = if (isAllCompleted) completedTeal else GoldMetallic,
+                            trackColor = Color(0xFFE2EAF4)
+                        )
 
-                Text(
-                    text = "${(progressRatio * 100).toInt()}%",
-                    style = MaterialTheme.typography.labelSmall.copy(
-                        color = Color(0xFF0B2545),
-                        fontWeight = FontWeight.Bold,
-                        fontSize = 11.sp
-                    )
-                )
+                        Text(
+                            text = "${(progressRatio * 100).toInt()}%",
+                            style = MaterialTheme.typography.labelSmall.copy(
+                                color = Color(0xFF0B2545),
+                                fontWeight = FontWeight.Bold,
+                                fontSize = 11.sp
+                            )
+                        )
+                    }
+                }
             }
         }
     }

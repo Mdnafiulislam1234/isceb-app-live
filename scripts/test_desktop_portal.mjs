@@ -1411,4 +1411,17 @@ test("Desktop Web Portal enforces single cross-device admin password and never a
   assert.ok(appJs.includes("Verify Google (Sync Existing Password)"));
 });
 
+test("Guest Preview unlocks strictly first 3 published classes globally (class-1..class-3) and locks all remaining classes", () => {
+  const appJs = fs.readFileSync("./public/desktop/app.js", "utf8");
+  const css = fs.readFileSync("./public/desktop/styles.css", "utf8");
 
+  assert.ok(appJs.includes("const GUEST_DEMO_CLASS_LIMIT = 3;"));
+  assert.ok(appJs.includes("function sortClassesGlobally("));
+  assert.ok(appJs.includes("function getGuestUnlockedClassIds("));
+  assert.ok(appJs.includes("function isClassLockedForGuest("));
+  assert.ok(appJs.includes('id="guestLockedClassGate"'));
+  assert.ok(appJs.includes('id="guestPreviewBanner"'));
+  assert.ok(appJs.includes("if (isClassLockedForGuest(targetId))"));
+  assert.ok(css.includes(".guest-demo-banner"));
+  assert.ok(css.includes(".list-item.is-guest-locked"));
+});

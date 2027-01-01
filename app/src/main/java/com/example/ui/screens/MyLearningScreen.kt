@@ -108,6 +108,8 @@ fun MyLearningScreen(
     onDownloadCertificatePdf: (CertificateRecord) -> Unit = onOpenCertificatePdf,
     onDownloadDemoCertificatePdf: () -> Unit = {},
     isPendingApproval: Boolean = false,
+    isGuestPreview: Boolean = false,
+    guestUnlockedClassIds: Set<String> = emptySet(),
     modifier: Modifier = Modifier
 ) {
     var selectedTab by remember { mutableIntStateOf(0) }
@@ -695,6 +697,8 @@ fun MyLearningScreen(
                             isAdmin = isAdmin,
                             isFirst = false,
                             isLast = false,
+                            isGuestLocked = isGuestPreview && !isAdmin && cls.id !in guestUnlockedClassIds,
+                            isGuestDemo = isGuestPreview && !isAdmin && cls.id in guestUnlockedClassIds,
                             onClick = { onClassClick(cls) },
                             onToggleComplete = { onToggleComplete(cls) },
                             onToggleBookmark = { onToggleBookmark(cls) },

@@ -771,6 +771,55 @@ function getActivityBlockedMessage(actionLabel = "this action") {
     : `Pending ISCEB Admin approval: You can view classes now, but ${actionLabel} unlocks only after Admin approves your account.`;
 }
 
+const GUEST_DEMO_CLASS_LIMIT = 3;
+
+function sortClassesGlobally(classes = state.classes, modules = state.modules) {
+  const modNumById = new Map((modules || []).map((m) => [m.id, Number(m.number) || 999]));
+  return (classes || []).slice().sort((a, b) => {
+    const ma = modNumById.get(a.moduleId) ?? 999;
+    const mb = modNumById.get(b.moduleId) ?? 999;
+    if (ma !== mb) return ma - mb;
+    if ((a.orderIndex || 0) !== (b.orderIndex || 0)) return (a.orderIndex || 0) - (b.orderIndex || 0);
+    return (parseInt(a.lectureCode, 10) || 999) - (parseInt(b.lectureCode, 10) || 999);
+  });
+}
+
+function getGuestUnlockedClassIds(classes = state.classes, modules = state.modules, limit = GUEST_DEMO_CLASS_LIMIT) {
+  return new Set(
+    sortClassesGlobally(
+      (classes || []).filter((c) => c.isPublished !== false),
+      modules
+    )
+      .slice(0, limit)
+      .map((c) => c.id)
+  );
+}
+
+function isClassLockedForGuest(classId, user = getActiveUser()) {
+  if (!isGuestUser(user)) return false;
+  return !getGuestUnlockedClassIds().has(classId);
+}
+
+function renderGuestPreviewBanner(contextLabel = "this workspace") {
+  if (!isGuestUser()) return "";
+  return `
+    <div class="guest-demo-banner" id="guestPreviewBanner">
+      <div style="display: flex; justify-content: space-between; align-items: flex-start; gap: 12px; flex-wrap: wrap;">
+        <div style="min-width: 0; flex: 1 1 260px;">
+          <span class="badge badge-demo-free">🔒 GUEST PREVIEW • 3 FREE DEMO CLASSES</span>
+          <h3 style="margin: 6px 0 4px; color: var(--navy); font-size: 15px;">
+            Only the first 3 classes are unlocked for Guest Preview
+          </h3>
+          <p style="margin: 0; font-size: 12.8px; color: #475569; line-height: 1.5;">
+            In ${escapeHtml(contextLabel)}, you can preview Lectures 01–03 as free demo classes. All remaining classes stay locked until you sign in or register on your Profile.
+          </p>
+        </div>
+        <button type="button" class="btn btn-primary btn-sm" data-nav="profile">Sign In / Register</button>
+      </div>
+    </div>
+  `;
+}
+
 function renderPendingApprovalBanner(contextLabel = "this workspace") {
   if (!isPendingStudentApproval()) return "";
   const user = getActiveUser();
@@ -3472,7 +3521,11 @@ function updateChromeBadges() {
 function renderDashboard() {
   const stats = getOverallStats();
   const user = getActiveUser();
-  const nextClass = state.classes.find((c) => !getClassProgress(c.id).completed) || state.classes[0];
+  const isGuest = isGuestUser(user);
+  const guestUnlockedIds = isGuest ? getGuestUnlockedClassIds() : null;
+  const globalClasses = sortClassesGlobally(state.classes.filter((c) => isAdminUser() || c.isPublished !== false));
+  const candidatePool = isGuest ? globalClasses.filter((c) => guestUnlockedIds.has(c.id)) : globalClasses;
+  const nextClass = candidatePool.find((c) => !getClassProgress(c.id).completed) || candidatePool[0] || globalClasses[0];
   const nextMod = state.modules.find((m) => m.id === nextClass?.moduleId);
   const apkUrl = remoteVersionInfo?.apkUrl || state.manifest.apkDownloadUrl || resolveHostingUrl("downloads/ISCEB-latest.apk");
   const apkLabel = remoteVersionInfo
@@ -3481,6 +3534,7 @@ function renderDashboard() {
 
   return `
     ${renderPwaInstallBanner()}
+    ${renderGuestPreviewBanner("the home dashboard")}
     ${renderPendingApprovalBanner("the home dashboard")}
     <div class="card card-navy hero-dashboard-grid">
       <div style="min-width: 0;">
@@ -3687,10 +3741,11 @@ function renderCourses() {
     return modMatch || clsMatch;
   });
 
-  const visibleClasses = state.classes
-    .filter((c) => isAdminUser() || c.isPublished !== false)
-    .slice()
-    .sort((a, b) => a.orderIndex - b.orderIndex);
+  const isGuest = isGuestUser();
+  const guestUnlockedIds = isGuest ? getGuestUnlockedClassIds() : null;
+  const visibleClasses = sortClassesGlobally(
+    state.classes.filter((c) => isAdminUser() || c.isPublished !== false)
+  );
   const selectedClass = visibleClasses.find((c) => c.id === state.selectedClassId) || visibleClasses[0];
   const selectedIdx = visibleClasses.findIndex((c) => c.id === selectedClass?.id);
   const prevClass = selectedIdx > 0 ? visibleClasses[selectedIdx - 1] : null;
@@ -3701,6 +3756,28 @@ function renderCourses() {
   const timerRunning = activeTimerInterval && activeTimerInterval._classId === selectedClass?.id;
 
   if (courseDetailOpen && selectedClass) {
+    if (isGuest && !guestUnlockedIds.has(selectedClass.id)) {
+      return `
+        <div class="lecture-detail-topbar">
+          <button type="button" class="btn btn-outline btn-sm" data-action="back-to-modules">
+            &larr; All Modules &amp; Classes
+          </button>
+        </div>
+        <div class="card" id="guestLockedClassGate" style="max-width: 560px; margin: 20px auto; text-align: center; border: 1.5px solid #CBD5E1; padding: 28px 22px;">
+          <div style="width: 54px; height: 54px; border-radius: 50%; background: #F1F5F9; display: grid; place-items: center; margin: 0 auto 12px; font-size: 24px;">🔒</div>
+          <span class="badge badge-guest-locked">LOCKED IN GUEST PREVIEW</span>
+          <h2 style="margin: 10px 0 8px; color: var(--navy); font-size: 20px;">This class is locked for Guest Preview</h2>
+          <p style="margin: 0 0 16px; color: #475569; font-size: 13.5px; line-height: 1.55;">
+            Guest Preview includes only the first <strong>3 demo classes (Lectures 01–03)</strong>. Sign in or register as an ISCEB student on your Profile to unlock all remaining classes.
+          </p>
+          <div style="display: flex; gap: 10px; justify-content: center; flex-wrap: wrap;">
+            <button type="button" class="btn btn-primary" data-nav="profile">Sign In / Register to Unlock</button>
+            <button type="button" class="btn btn-outline" data-action="back-to-modules">Back to Modules</button>
+          </div>
+        </div>
+      `;
+    }
+
     const uniqueMaterials = getUniqueClassMaterials(selectedClass);
     const unsyncedAdminLocalCount = uniqueMaterials.filter(
       (m) => !/^https?:\/\//i.test(String(m.url || "")) && (!m.cloudFileId || !m.cloudChunkCount)
@@ -3709,9 +3786,17 @@ function renderCourses() {
     const activeNow = timerRunning ? isUserActivelyStudyingNow(false) : false;
     const idleNote = prog.idleExcludedSeconds > 0 ? ` • Idle Ignored: ${formatSeconds(prog.idleExcludedSeconds)}` : "";
     const activityLocked = !canActiveUserRecordActivity();
+    const isNextLockedForGuest = Boolean(isGuest && nextClass && !guestUnlockedIds.has(nextClass.id));
 
     return `
-      ${renderPendingApprovalBanner("this class")}
+      ${
+        isGuest
+          ? `<div class="guest-demo-banner" id="guestDemoLectureBanner" style="padding: 10px 14px;">
+              <strong style="color: var(--navy); font-size: 12.5px;">Guest Free Demo Class</strong>
+              <span style="color: #475569; font-size: 12px;"> • Only the first 3 classes are unlocked in Guest Preview. Sign in on Profile for full access.</span>
+            </div>`
+          : renderPendingApprovalBanner("this class")
+      }
       <div class="lecture-detail-topbar">
         <button type="button" class="btn btn-outline btn-sm" data-action="back-to-modules">
           &larr; All Modules &amp; Classes
@@ -3724,7 +3809,9 @@ function renderCourses() {
           }
           ${
             nextClass
-              ? `<button type="button" class="btn btn-outline btn-sm" data-action="select-class" data-class-id="${escapeHtml(nextClass.id)}">Next (${escapeHtml(nextClass.lectureCode)}) &rsaquo;</button>`
+              ? isNextLockedForGuest
+                ? `<button type="button" class="btn btn-outline btn-sm" data-nav="profile">🔒 Unlock Next (${escapeHtml(nextClass.lectureCode)})</button>`
+                : `<button type="button" class="btn btn-outline btn-sm" data-action="select-class" data-class-id="${escapeHtml(nextClass.id)}">Next (${escapeHtml(nextClass.lectureCode)}) &rsaquo;</button>`
               : ""
           }
         </div>
@@ -3740,7 +3827,7 @@ function renderCourses() {
           <div class="lecture-hero-actions">
             ${
               activityLocked
-                ? `<span class="badge badge-warn">Class View Only • Pending Admin Approval</span>`
+                ? `<span class="badge badge-warn">${isGuest ? "Demo Preview • Read Only" : "Class View Only • Pending Admin Approval"}</span>`
                 : `<button type="button" class="btn ${timerRunning ? "btn-danger" : "btn-outline"} btn-sm" data-action="toggle-study-timer" data-class-id="${escapeHtml(selectedClass.id)}">
                     ${timerRunning ? "Stop Study Timer" : "Start Study Timer"}
                   </button>
@@ -4003,25 +4090,33 @@ function renderCourses() {
       const doneInMod = classes.filter((c) => getClassProgress(c.id).completed).length;
       const pct = classes.length > 0 ? Math.round((doneInMod / classes.length) * 100) : 0;
       const allDone = classes.length > 0 && doneInMod === classes.length;
+      const demoInMod = isGuest ? classes.filter((c) => guestUnlockedIds.has(c.id)).length : 0;
+      const isModGuestLocked = isGuest && demoInMod === 0;
 
       return `
-        <div class="isceb-clean-card" style="padding: 13px 14px; margin-bottom: 12px;">
+        <div class="isceb-clean-card ${isModGuestLocked ? "is-guest-locked-module" : ""}" style="padding: 13px 14px; margin-bottom: 12px;">
           <div style="display: flex; align-items: center; gap: 12px; margin-bottom: 10px;">
-            <div class="isceb-navy-badge">
+            <div class="isceb-navy-badge ${isModGuestLocked ? "is-locked" : ""}">
               <span class="badge-top">Module</span>
               <span class="badge-num">${String(m.number).padStart(2, "0")}</span>
             </div>
             <div style="min-width: 0; flex: 1;">
               <div style="display: flex; justify-content: space-between; align-items: flex-start; gap: 8px;">
                 <div style="font-weight: 800; font-size: 14px; color: #0B2545; line-height: 1.3;">${escapeHtml(m.title)}</div>
-                <span class="isceb-chevron-btn" aria-hidden="true">${ISCEB_THIN_ICONS.chevronRight}</span>
+                <span class="isceb-chevron-btn" aria-hidden="true">${isModGuestLocked ? "🔒" : ISCEB_THIN_ICONS.chevronRight}</span>
               </div>
-              <div style="display: flex; align-items: center; gap: 10px; margin-top: 5px;">
-                <span style="font-size: 11.5px; font-weight: 700; color: ${allDone ? "#0F766E" : "#526780"}; white-space: nowrap;">${doneInMod} / ${classes.length} Done</span>
-                <div class="isceb-slim-progress" style="margin-top: 0; flex: 1;">
-                  <div class="isceb-slim-progress-fill ${allDone ? "done" : ""}" style="width: ${pct}%;"></div>
-                </div>
-                <span style="font-size: 11px; font-weight: 700; color: #0B2545; white-space: nowrap;">${pct}%</span>
+              <div style="display: flex; align-items: center; gap: 8px; margin-top: 5px; flex-wrap: wrap;">
+                ${
+                  isModGuestLocked
+                    ? `<span class="badge badge-guest-locked">🔒 LOCKED • Sign in to unlock all ${classes.length} classes</span>`
+                    : isGuest
+                    ? `<span class="badge badge-demo-free">${demoInMod} FREE DEMO • ${Math.max(0, classes.length - demoInMod)} Locked</span>`
+                    : `<span style="font-size: 11.5px; font-weight: 700; color: ${allDone ? "#0F766E" : "#526780"}; white-space: nowrap;">${doneInMod} / ${classes.length} Done</span>
+                       <div class="isceb-slim-progress" style="margin-top: 0; flex: 1;">
+                         <div class="isceb-slim-progress-fill ${allDone ? "done" : ""}" style="width: ${pct}%;"></div>
+                       </div>
+                       <span style="font-size: 11px; font-weight: 700; color: #0B2545; white-space: nowrap;">${pct}%</span>`
+                }
               </div>
             </div>
           </div>
@@ -4030,14 +4125,22 @@ function renderCourses() {
               .map((c) => {
                 const cp = getClassProgress(c.id);
                 const matCount = getUniqueClassMaterials(c).length;
+                const isClsGuestLocked = isGuest && !guestUnlockedIds.has(c.id);
                 return `
-                  <div class="list-item" data-action="select-class" data-class-id="${escapeHtml(c.id)}" style="padding: 9px 11px; margin-bottom: 0; background: #F7FAFE; border: 1px solid #163A6B; border-radius: 12px;">
+                  <div class="list-item ${isClsGuestLocked ? "is-guest-locked" : ""}" data-action="select-class" data-class-id="${escapeHtml(c.id)}" style="padding: 9px 11px; margin-bottom: 0; background: #F7FAFE; border: 1px solid #163A6B; border-radius: 12px;">
                     <div style="display: flex; justify-content: space-between; gap: 8px; align-items: center;">
-                      <span style="font-size: 12.8px; font-weight: 700; color: #0B2545; min-width: 0; flex: 1;">${escapeHtml(c.lectureCode)}. ${escapeHtml(c.title)}</span>
+                      <span style="font-size: 12.8px; font-weight: 700; color: ${isClsGuestLocked ? "#475569" : "#0B2545"}; min-width: 0; flex: 1;">${isClsGuestLocked ? "🔒 " : ""}${escapeHtml(c.lectureCode)}. ${escapeHtml(c.title)}</span>
                       <div style="display: flex; align-items: center; gap: 6px; flex-shrink: 0;">
-                        ${matCount > 0 ? `<span class="badge" style="background: #EAF2FC; color: #0E3160; border: 1px solid #CFE0F5;">${matCount} File${matCount > 1 ? "s" : ""}</span>` : ""}
-                        <span class="isceb-status-soft ${cp.completed ? "done" : "pending"}" style="padding: 3px 9px; font-size: 10.5px;">${cp.completed ? "Done" : `${c.durationMinutes}m`}</span>
-                        <span class="isceb-chevron-btn" style="width: 28px; height: 28px;" aria-hidden="true">${ISCEB_THIN_ICONS.chevronRight}</span>
+                        ${
+                          isClsGuestLocked
+                            ? `<span class="badge badge-guest-locked">LOCKED</span>`
+                            : isGuest
+                            ? `<span class="badge badge-demo-free">DEMO FREE</span>
+                               ${matCount > 0 ? `<span class="badge" style="background: #EAF2FC; color: #0E3160; border: 1px solid #CFE0F5;">${matCount} File${matCount > 1 ? "s" : ""}</span>` : ""}`
+                            : `${matCount > 0 ? `<span class="badge" style="background: #EAF2FC; color: #0E3160; border: 1px solid #CFE0F5;">${matCount} File${matCount > 1 ? "s" : ""}</span>` : ""}
+                               <span class="isceb-status-soft ${cp.completed ? "done" : "pending"}" style="padding: 3px 9px; font-size: 10.5px;">${cp.completed ? "Done" : `${c.durationMinutes}m`}</span>`
+                        }
+                        <span class="isceb-chevron-btn" style="width: 28px; height: 28px;" aria-hidden="true">${isClsGuestLocked ? "🔒" : ISCEB_THIN_ICONS.chevronRight}</span>
                       </div>
                     </div>
                   </div>
@@ -4053,9 +4156,10 @@ function renderCourses() {
   return `
     ${renderPageHeroBannerHtml({
       title: "Courses & Lectures",
-      subtitle: "Access Your Course Materials",
+      subtitle: isGuest ? "Guest Preview • First 3 Demo Classes Unlocked" : "Access Your Course Materials",
       iconSvg: ISCEB_THIN_ICONS.book
     })}
+    ${renderGuestPreviewBanner("courses & lectures")}
     ${renderPendingApprovalBanner("the course modules")}
     <div class="isceb-pill-row" role="tablist" aria-label="Course part filter">
       <button type="button" class="isceb-pill-tab ${state.partFilter === "ALL" ? "active" : ""}" data-part="ALL">All 12 Modules (48)</button>
@@ -8146,7 +8250,12 @@ function setupListeners() {
     const action = actBtn.dataset.action;
 
     if (action === "continue-class") {
-      state.selectedClassId = actBtn.dataset.classId;
+      const targetId = actBtn.dataset.classId;
+      if (isClassLockedForGuest(targetId)) {
+        showToast("Guest Preview includes only the first 3 demo classes. Sign in or register on Profile to unlock all classes.", true);
+        return;
+      }
+      state.selectedClassId = targetId;
       state.currentView = "courses";
       courseDetailOpen = true;
       try { window.history.pushState({ iscebClass: state.selectedClassId }, ""); } catch (_) {}
@@ -8154,7 +8263,12 @@ function setupListeners() {
       render();
       window.scrollTo({ top: 0, behavior: "instant" });
     } else if (action === "select-class") {
-      state.selectedClassId = actBtn.dataset.classId;
+      const targetId = actBtn.dataset.classId;
+      if (isClassLockedForGuest(targetId)) {
+        showToast("Guest Preview includes only the first 3 demo classes. Sign in or register on Profile to unlock all classes.", true);
+        return;
+      }
+      state.selectedClassId = targetId;
       courseDetailOpen = true;
       try { window.history.pushState({ iscebClass: state.selectedClassId }, ""); } catch (_) {}
       saveState();

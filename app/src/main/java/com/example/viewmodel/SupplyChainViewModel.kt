@@ -631,7 +631,25 @@ class SupplyChainViewModel(application: Application) : AndroidViewModel(applicat
         return inActiveExam || isUploadingMedia
     }
 
+    fun isGuestPreview(): Boolean {
+        return !isAdminLoggedIn.value &&
+            currentUser.value.role != UserRole.TEACHER &&
+            currentUser.value.id == "guest-unauthenticated"
+    }
+
+    fun isClassLockedForCurrentUser(classId: String): Boolean {
+        if (!isGuestPreview()) return false
+        return repository.isClassLockedForGuest(classId, currentUser.value.id)
+    }
+
     fun navigateTo(screen: Screen) {
+        if (screen is Screen.ClassDetail && isClassLockedForCurrentUser(screen.classId)) {
+            showNotification(
+                "Guest Preview includes only the first 3 demo classes. Sign in or register on Profile to unlock all classes.",
+                isError = true
+            )
+            return
+        }
         if (_currentScreen.value != screen) {
             _navigationStack.add(_currentScreen.value)
             _currentScreen.value = screen

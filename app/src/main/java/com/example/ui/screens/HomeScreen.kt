@@ -11,6 +11,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -30,6 +31,7 @@ import com.example.ui.icons.Download
 import com.example.ui.icons.FilterList
 import com.example.ui.icons.Groups
 import com.example.ui.icons.PhoneAndroid
+import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Search
 import com.example.ui.icons.SystemUpdate
@@ -140,14 +142,22 @@ fun HomeScreen(
     onOpenDiscussionBox: () -> Unit = {},
     onOpenAdminGovernance: () -> Unit = {},
     isPendingApproval: Boolean = false,
+    isGuestPreview: Boolean = false,
+    guestUnlockedClassIds: Set<String> = emptySet(),
+    onSignInClick: () -> Unit = {},
     appInstallStats: com.example.data.CloudSyncRepository.AppInstallStats? = null,
     modifier: Modifier = Modifier
 ) {
     val visibleClasses = remember(classes, isAdmin) {
         if (isAdmin) classes else classes.filter { it.isPublished }
     }
-    val nextClass = remember(visibleClasses) {
-        visibleClasses.firstOrNull { !it.isCompleted } ?: visibleClasses.firstOrNull()
+    val nextClass = remember(visibleClasses, isGuestPreview, guestUnlockedClassIds) {
+        val pool = if (isGuestPreview && guestUnlockedClassIds.isNotEmpty()) {
+            visibleClasses.filter { it.id in guestUnlockedClassIds }
+        } else {
+            visibleClasses
+        }
+        pool.firstOrNull { !it.isCompleted } ?: pool.firstOrNull()
     }
     val founderFile = remember(founderProfile.photoUri) {
         founderProfile.photoUri.takeIf { it.isNotBlank() }?.let { File(it) }?.takeIf { it.exists() }
@@ -221,6 +231,60 @@ fun HomeScreen(
                             letterSpacing = 0.5.sp
                         )
                     )
+                }
+            }
+        }
+
+        if (isGuestPreview) {
+            item {
+                Card(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp)
+                        .testTag("card_home_guest_preview"),
+                    colors = CardDefaults.cardColors(containerColor = Color(0xFFFFFBEB)),
+                    border = androidx.compose.foundation.BorderStroke(1.dp, GoldMetallic),
+                    shape = RoundedCornerShape(14.dp)
+                ) {
+                    Column(
+                        modifier = Modifier.padding(14.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Icon(
+                                imageVector = Icons.Default.Lock,
+                                contentDescription = null,
+                                tint = GoldDark,
+                                modifier = Modifier.size(16.dp)
+                            )
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text(
+                                text = "Guest Preview • 3 Free Demo Classes",
+                                fontWeight = FontWeight.ExtraBold,
+                                fontSize = 13.sp,
+                                color = NavyDark
+                            )
+                        }
+                        Text(
+                            text = "You can preview only the first 3 classes (Lectures 01–03). All remaining classes stay locked until you sign in or register on your Profile.",
+                            fontSize = 11.5.sp,
+                            color = Color(0xFF475569),
+                            lineHeight = 16.sp
+                        )
+                        Button(
+                            onClick = onSignInClick,
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = NavyPrimary,
+                                contentColor = GoldMetallic
+                            ),
+                            shape = RoundedCornerShape(10.dp),
+                            modifier = Modifier
+                                .heightIn(min = 48.dp)
+                                .testTag("btn_guest_signin_home")
+                        ) {
+                            Text("Sign In / Register to Unlock All", fontWeight = FontWeight.Bold, fontSize = 12.sp)
+                        }
+                    }
                 }
             }
         }
@@ -1115,6 +1179,7 @@ fun HomeScreen(
         items(displayedModules, key = { it.id }) { mod ->
             val moduleClasses = classesByModule[mod.id].orEmpty()
             val completedCount = moduleClasses.count { it.isCompleted }
+            val demoCnt = if (isGuestPreview) moduleClasses.count { it.id in guestUnlockedClassIds } else 0
 
             Box(modifier = Modifier.padding(horizontal = 16.dp)) {
                 ModuleCard(
@@ -1122,6 +1187,8 @@ fun HomeScreen(
                     totalClasses = moduleClasses.size,
                     completedClasses = completedCount,
                     isAdmin = isAdmin,
+                    isGuestLocked = isGuestPreview && demoCnt == 0,
+                    guestDemoCount = demoCnt,
                     onClick = { onModuleClick(mod) },
                     onEditClick = { onEditModule(mod) },
                     onDeleteClick = { onDeleteModule(mod) }

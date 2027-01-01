@@ -2495,4 +2495,52 @@ button, input, select, textarea {
   }
 }
 
+/* Guest Preview 3-Class Demo Limit Styles */
+.guest-demo-banner {
+  margin-bottom: 14px;
+  background: #FFFBEB;
+  border: 1.5px solid #D4AF37;
+  border-radius: 14px;
+  padding: 14px 16px;
+}
 
+.isceb-clean-card.is-guest-locked-module {
+  background: #F8FAFC;
+  border-color: #CBD5E1;
+  box-shadow: none;
+}
+
+.isceb-navy-badge.is-locked {
+  background: linear-gradient(145deg, #64748B 0%, #94A3B8 100%);
+  box-shadow: none;
+}
+
+.isceb-navy-badge.is-locked .badge-num {
+  color: #FFFFFF;
+}
+
+.list-item.is-guest-locked {
+  background: #F1F5F9 !important;
+  border: 1px solid #CBD5E1 !important;
+  opacity: 0.92;
+  cursor: pointer;
+}
+
+.list-item.is-guest-locked:hover {
+  border-color: #94A3B8 !important;
+  background: #E8EEF5 !important;
+}
+
+.badge-demo-free {
+  background: #FEF3C7;
+  color: #92400E;
+  border: 1px solid #F59E0B;
+  font-weight: 800;
+}
+
+.badge-guest-locked {
+  background: #E2E8F0;
+  color: #475569;
+  border: 1px solid #CBD5E1;
+  font-weight: 800;
+}

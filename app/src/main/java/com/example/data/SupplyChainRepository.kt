@@ -5482,4 +5482,45 @@ class SupplyChainRepository(
             Result.failure(e)
         }
     }
+
+    fun isGuestUser(userId: String = _currentUser.value.id): Boolean {
+        return userId.isBlank() || userId == guestProfile.id
+    }
+
+    fun getGuestUnlockedClassIds(): Set<String> {
+        return computeGuestUnlockedClassIds(_modules.value, _classes.value)
+    }
+
+    fun isClassLockedForGuest(
+        classId: String,
+        userId: String = _currentUser.value.id
+    ): Boolean {
+        if (!isGuestUser(userId)) return false
+        return classId !in getGuestUnlockedClassIds()
+    }
+
+    companion object {
+        const val GUEST_DEMO_CLASS_LIMIT = 3
+
+        fun computeGuestUnlockedClassIds(
+            modules: List<CourseModule>,
+            classes: List<CourseClass>,
+            limit: Int = GUEST_DEMO_CLASS_LIMIT
+        ): Set<String> {
+            val moduleNumbers = modules.associate { it.id to it.number }
+            return classes
+                .filter { it.isPublished }
+                .sortedWith(
+                    compareBy<CourseClass>(
+                        { moduleNumbers[it.moduleId] ?: Int.MAX_VALUE },
+                        { it.orderIndex },
+                        { it.lectureCode.toIntOrNull() ?: Int.MAX_VALUE }
+                    )
+                )
+                .take(limit)
+                .map { it.id }
+                .toSet()
+        }
+    }
 }
+

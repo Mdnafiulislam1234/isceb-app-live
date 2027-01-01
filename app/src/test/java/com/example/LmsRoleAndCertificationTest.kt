@@ -381,5 +381,30 @@ class LmsRoleAndCertificationTest {
         assertFalse(cert.ceoSigned)
         assertFalse(cert.founderSigned)
     }
-}
 
+    @Test
+    fun `guest preview unlocks strictly first 3 published classes globally and locks all remaining classes`() {
+        assertEquals("guest-unauthenticated", repository.currentUser.value.id)
+        val unlocked = repository.getGuestUnlockedClassIds()
+        assertEquals(3, unlocked.size)
+        assertEquals(setOf("class-1", "class-2", "class-3"), unlocked)
+
+        assertFalse(repository.isClassLockedForGuest("class-1"))
+        assertFalse(repository.isClassLockedForGuest("class-2"))
+        assertFalse(repository.isClassLockedForGuest("class-3"))
+        assertTrue(repository.isClassLockedForGuest("class-4"))
+        assertTrue(repository.isClassLockedForGuest("class-5"))
+        // Crucial: mod-2 class-6 also has orderIndex = 1, so sorting must include module number!
+        assertTrue("class-6 in mod-2 must be locked for guest despite orderIndex=1", repository.isClassLockedForGuest("class-6"))
+        assertTrue(repository.isClassLockedForGuest("class-48"))
+
+        // Signed-in students are not restricted by the guest 3-class demo cap
+        val student = repository.signInOrRegisterStudentAccount(
+            fullName = "Rafiul Karim",
+            email = "rafiul.demo@isceb-student.org",
+            organization = "Test Org"
+        )
+        assertFalse(repository.isClassLockedForGuest("class-4", student.id))
+        assertFalse(repository.isClassLockedForGuest("class-6", student.id))
+    }
+}

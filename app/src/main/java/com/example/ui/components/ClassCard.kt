@@ -78,8 +78,11 @@ fun ClassCard(
     onMoveUp: () -> Unit,
     onMoveDown: () -> Unit,
     onTogglePublish: () -> Unit,
+    isGuestLocked: Boolean = false,
+    isGuestDemo: Boolean = false,
     modifier: Modifier = Modifier
 ) {
+    val effectiveLocked = isGuestLocked && !isAdmin
     Card(
         modifier = modifier
             .fillMaxWidth()
@@ -87,11 +90,15 @@ fun ClassCard(
             .clickable { onClick() }
             .testTag("class_card_${courseClass.id}"),
         shape = RoundedCornerShape(14.dp),
-        border = BorderStroke(1.dp, Color(0xFF163A6B)),
+        border = BorderStroke(1.dp, if (effectiveLocked) Color(0xFFCBD5E1) else Color(0xFF163A6B)),
         colors = CardDefaults.cardColors(
-            containerColor = if (courseClass.isCompleted) Color(0xFFF0FDF4) else Color.White
+            containerColor = when {
+                effectiveLocked -> Color(0xFFF1F5F9)
+                courseClass.isCompleted -> Color(0xFFF0FDF4)
+                else -> Color.White
+            }
         ),
-        elevation = CardDefaults.cardElevation(defaultElevation = 2.dp)
+        elevation = CardDefaults.cardElevation(defaultElevation = if (effectiveLocked) 0.dp else 2.dp)
     ) {
         Column(
             modifier = Modifier
@@ -117,75 +124,114 @@ fun ClassCard(
                             .size(30.dp)
                             .clip(CircleShape)
                             .background(
-                                if (courseClass.isCompleted) SuccessGreen else NavyPrimary
+                                when {
+                                    effectiveLocked -> Color(0xFF94A3B8)
+                                    courseClass.isCompleted -> SuccessGreen
+                                    else -> NavyPrimary
+                                }
                             ),
                         contentAlignment = Alignment.Center
                     ) {
-                        Text(
-                            text = displayCode,
-                            style = MaterialTheme.typography.labelSmall.copy(
-                                fontWeight = FontWeight.Bold,
-                                color = if (courseClass.isCompleted) Color.White else GoldMetallic,
-                                fontSize = 11.5.sp
+                        if (effectiveLocked) {
+                            Icon(
+                                imageVector = Icons.Default.Lock,
+                                contentDescription = "Locked",
+                                tint = Color.White,
+                                modifier = Modifier.size(15.dp)
                             )
-                        )
+                        } else {
+                            Text(
+                                text = displayCode,
+                                style = MaterialTheme.typography.labelSmall.copy(
+                                    fontWeight = FontWeight.Bold,
+                                    color = if (courseClass.isCompleted) Color.White else GoldMetallic,
+                                    fontSize = 11.5.sp
+                                )
+                            )
+                        }
                     }
 
                     // Status Pill
-                    when (courseClass.status) {
-                        ClassStatus.COMPLETED -> {
-                            Box(
-                                modifier = Modifier
-                                    .clip(RoundedCornerShape(8.dp))
-                                    .background(Color(0xFFDCFCE7))
-                                    .padding(horizontal = 6.dp, vertical = 2.dp)
-                            ) {
-                                Row(verticalAlignment = Alignment.CenterVertically) {
-                                    Icon(imageVector = Icons.Default.CheckCircle, contentDescription = null, tint = SuccessGreen, modifier = Modifier.size(10.dp))
-                                    Spacer(modifier = Modifier.width(3.dp))
-                                    Text("COMPLETED", color = SuccessGreen, fontWeight = FontWeight.Bold, fontSize = 9.sp, maxLines = 1, softWrap = false)
+                    if (effectiveLocked) {
+                        Box(
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(8.dp))
+                                .background(Color(0xFFE2E8F0))
+                                .padding(horizontal = 7.dp, vertical = 2.dp)
+                                .testTag("badge_guest_locked_${courseClass.id}")
+                        ) {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Icon(imageVector = Icons.Default.Lock, contentDescription = null, tint = Color(0xFF475569), modifier = Modifier.size(10.dp))
+                                Spacer(modifier = Modifier.width(3.dp))
+                                Text("LOCKED • #$displayCode", color = Color(0xFF475569), fontWeight = FontWeight.Bold, fontSize = 9.sp, maxLines = 1, softWrap = false)
+                            }
+                        }
+                    } else if (isGuestDemo && !isAdmin) {
+                        Box(
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(8.dp))
+                                .background(Color(0xFFFEF3C7))
+                                .padding(horizontal = 7.dp, vertical = 2.dp)
+                                .testTag("badge_guest_demo_${courseClass.id}")
+                        ) {
+                            Text("DEMO FREE", color = GoldDark, fontWeight = FontWeight.ExtraBold, fontSize = 9.sp, maxLines = 1, softWrap = false)
+                        }
+                    } else {
+                        when (courseClass.status) {
+                            ClassStatus.COMPLETED -> {
+                                Box(
+                                    modifier = Modifier
+                                        .clip(RoundedCornerShape(8.dp))
+                                        .background(Color(0xFFDCFCE7))
+                                        .padding(horizontal = 6.dp, vertical = 2.dp)
+                                ) {
+                                    Row(verticalAlignment = Alignment.CenterVertically) {
+                                        Icon(imageVector = Icons.Default.CheckCircle, contentDescription = null, tint = SuccessGreen, modifier = Modifier.size(10.dp))
+                                        Spacer(modifier = Modifier.width(3.dp))
+                                        Text("COMPLETED", color = SuccessGreen, fontWeight = FontWeight.Bold, fontSize = 9.sp, maxLines = 1, softWrap = false)
+                                    }
                                 }
                             }
-                        }
-                        ClassStatus.IN_PROGRESS -> {
-                            Box(
-                                modifier = Modifier
-                                    .clip(RoundedCornerShape(8.dp))
-                                    .background(Color(0xFFFEF9C3))
-                                    .padding(horizontal = 6.dp, vertical = 2.dp)
-                            ) {
-                                Text(
-                                    text = "IN PROGRESS (${courseClass.activeLearningSeconds}s)",
-                                    color = Color(0xFF854D0E),
-                                    fontWeight = FontWeight.Bold,
-                                    fontSize = 9.sp,
-                                    maxLines = 1,
-                                    softWrap = false
-                                )
-                            }
-                        }
-                        ClassStatus.LOCKED -> {
-                            Box(
-                                modifier = Modifier
-                                    .clip(RoundedCornerShape(8.dp))
-                                    .background(Color(0xFFF1F5F9))
-                                    .padding(horizontal = 6.dp, vertical = 2.dp)
-                            ) {
-                                Row(verticalAlignment = Alignment.CenterVertically) {
-                                    Icon(imageVector = Icons.Default.Lock, contentDescription = null, tint = Color.Gray, modifier = Modifier.size(10.dp))
-                                    Spacer(modifier = Modifier.width(3.dp))
-                                    Text("LOCKED", color = Color.Gray, fontWeight = FontWeight.Bold, fontSize = 9.sp, maxLines = 1, softWrap = false)
+                            ClassStatus.IN_PROGRESS -> {
+                                Box(
+                                    modifier = Modifier
+                                        .clip(RoundedCornerShape(8.dp))
+                                        .background(Color(0xFFFEF9C3))
+                                        .padding(horizontal = 6.dp, vertical = 2.dp)
+                                ) {
+                                    Text(
+                                        text = "IN PROGRESS (${courseClass.activeLearningSeconds}s)",
+                                        color = Color(0xFF854D0E),
+                                        fontWeight = FontWeight.Bold,
+                                        fontSize = 9.sp,
+                                        maxLines = 1,
+                                        softWrap = false
+                                    )
                                 }
                             }
-                        }
-                        else -> {
-                            Box(
-                                modifier = Modifier
-                                    .clip(RoundedCornerShape(8.dp))
-                                    .background(Color(0xFFF8FAFC))
-                                    .padding(horizontal = 6.dp, vertical = 2.dp)
-                            ) {
-                                Text("PENDING", color = Color(0xFF64748B), fontWeight = FontWeight.Bold, fontSize = 9.sp, maxLines = 1, softWrap = false)
+                            ClassStatus.LOCKED -> {
+                                Box(
+                                    modifier = Modifier
+                                        .clip(RoundedCornerShape(8.dp))
+                                        .background(Color(0xFFF1F5F9))
+                                        .padding(horizontal = 6.dp, vertical = 2.dp)
+                                ) {
+                                    Row(verticalAlignment = Alignment.CenterVertically) {
+                                        Icon(imageVector = Icons.Default.Lock, contentDescription = null, tint = Color.Gray, modifier = Modifier.size(10.dp))
+                                        Spacer(modifier = Modifier.width(3.dp))
+                                        Text("LOCKED", color = Color.Gray, fontWeight = FontWeight.Bold, fontSize = 9.sp, maxLines = 1, softWrap = false)
+                                    }
+                                }
+                            }
+                            else -> {
+                                Box(
+                                    modifier = Modifier
+                                        .clip(RoundedCornerShape(8.dp))
+                                        .background(Color(0xFFF8FAFC))
+                                        .padding(horizontal = 6.dp, vertical = 2.dp)
+                                ) {
+                                    Text("PENDING", color = Color(0xFF64748B), fontWeight = FontWeight.Bold, fontSize = 9.sp, maxLines = 1, softWrap = false)
+                                }
                             }
                         }
                     }
@@ -228,34 +274,51 @@ fun ClassCard(
                     }
                 }
 
-                // Completion & Bookmark toggles
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    IconButton(
-                        onClick = onToggleBookmark,
+                // Completion & Bookmark toggles (hidden on locked/demo guest views)
+                if (effectiveLocked) {
+                    Box(
                         modifier = Modifier
                             .size(32.dp)
-                            .testTag("btn_bookmark_${courseClass.id}")
+                            .clip(CircleShape)
+                            .background(Color(0xFFE2E8F0)),
+                        contentAlignment = Alignment.Center
                     ) {
                         Icon(
-                            imageVector = if (courseClass.isBookmarked) Icons.Filled.Bookmark else Icons.Outlined.BookmarkBorder,
-                            contentDescription = "Bookmark Class",
-                            tint = if (courseClass.isBookmarked) GoldDark else Color(0xFF9FB2CA),
-                            modifier = Modifier.size(20.dp)
+                            imageVector = Icons.Default.Lock,
+                            contentDescription = "Sign in to unlock class",
+                            tint = Color(0xFF64748B),
+                            modifier = Modifier.size(16.dp)
                         )
                     }
+                } else if (!isGuestDemo) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        IconButton(
+                            onClick = onToggleBookmark,
+                            modifier = Modifier
+                                .size(32.dp)
+                                .testTag("btn_bookmark_${courseClass.id}")
+                        ) {
+                            Icon(
+                                imageVector = if (courseClass.isBookmarked) Icons.Filled.Bookmark else Icons.Outlined.BookmarkBorder,
+                                contentDescription = "Bookmark Class",
+                                tint = if (courseClass.isBookmarked) GoldDark else Color(0xFF9FB2CA),
+                                modifier = Modifier.size(20.dp)
+                            )
+                        }
 
-                    IconButton(
-                        onClick = onToggleComplete,
-                        modifier = Modifier
-                            .size(32.dp)
-                            .testTag("btn_complete_${courseClass.id}")
-                    ) {
-                        Icon(
-                            imageVector = if (courseClass.isCompleted) Icons.Filled.CheckCircle else Icons.Outlined.CheckCircleOutline,
-                            contentDescription = "Toggle Complete",
-                            tint = if (courseClass.isCompleted) SuccessGreen else Color(0xFF9FB2CA),
-                            modifier = Modifier.size(22.dp)
-                        )
+                        IconButton(
+                            onClick = onToggleComplete,
+                            modifier = Modifier
+                                .size(32.dp)
+                                .testTag("btn_complete_${courseClass.id}")
+                        ) {
+                            Icon(
+                                imageVector = if (courseClass.isCompleted) Icons.Filled.CheckCircle else Icons.Outlined.CheckCircleOutline,
+                                contentDescription = "Toggle Complete",
+                                tint = if (courseClass.isCompleted) SuccessGreen else Color(0xFF9FB2CA),
+                                modifier = Modifier.size(22.dp)
+                            )
+                        }
                     }
                 }
             }
@@ -276,80 +339,86 @@ fun ClassCard(
 
             // Summary
             Text(
-                text = courseClass.summary,
+                text = if (effectiveLocked) {
+                    "Sign in or register as an ISCEB student on your Profile to unlock this class."
+                } else {
+                    courseClass.summary
+                },
                 style = MaterialTheme.typography.bodySmall.copy(
-                    color = Color(0xFF5A6E85),
+                    color = if (effectiveLocked) Color(0xFF64748B) else Color(0xFF5A6E85),
                     lineHeight = 16.sp
                 ),
                 maxLines = 2
             )
 
-            Spacer(modifier = Modifier.height(10.dp))
+            if (!effectiveLocked) {
+                Spacer(modifier = Modifier.height(10.dp))
 
-            // Media badges and quiz badge
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween
-            ) {
+                // Media badges and quiz badge
                 Row(
+                    modifier = Modifier.fillMaxWidth(),
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    horizontalArrangement = Arrangement.SpaceBetween
                 ) {
-                    val allItems = courseClass.allAttachments
-                    val hasPdf = allItems.any { it.type == com.example.model.MediaType.PDF }
-                    val hasImage = allItems.any { it.type == com.example.model.MediaType.IMAGE }
-                    val hasDoc = allItems.any { it.type == com.example.model.MediaType.DOCUMENT }
-                    val hasAudio = allItems.any { it.type == com.example.model.MediaType.AUDIO }
-                    val hasVideo = allItems.any { it.type == com.example.model.MediaType.VIDEO }
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        val allItems = courseClass.allAttachments
+                        val hasPdf = allItems.any { it.type == com.example.model.MediaType.PDF }
+                        val hasImage = allItems.any { it.type == com.example.model.MediaType.IMAGE }
+                        val hasDoc = allItems.any { it.type == com.example.model.MediaType.DOCUMENT }
+                        val hasAudio = allItems.any { it.type == com.example.model.MediaType.AUDIO }
+                        val hasVideo = allItems.any { it.type == com.example.model.MediaType.VIDEO }
 
-                    if (hasPdf) {
-                        MediaBadge(icon = Icons.Default.Description, label = "PDF", color = Color(0xFFD32F2F))
-                    }
-                    if (hasImage) {
-                        MediaBadge(icon = Icons.Default.Image, label = "Image", color = Color(0xFF00796B))
-                    }
-                    if (hasDoc) {
-                        MediaBadge(icon = Icons.Default.Article, label = "Doc", color = Color(0xFF1565C0))
-                    }
-                    if (hasAudio) {
-                        MediaBadge(icon = Icons.Default.Audiotrack, label = "Audio", color = Color(0xFF0277BD))
-                    }
-                    if (hasVideo) {
-                        MediaBadge(icon = Icons.Default.PlayCircle, label = "Video", color = Color(0xFF7B1FA2))
-                    }
-                    if (allItems.size > 1) {
-                        MediaBadge(icon = Icons.Default.AttachFile, label = "${allItems.size} Files", color = GoldDark)
-                    }
-                    if (!courseClass.hasAnyMedia) {
-                        Box(
-                            modifier = Modifier
-                                .clip(RoundedCornerShape(6.dp))
-                                .background(Color(0xFFF0F3F7))
-                                .padding(horizontal = 6.dp, vertical = 2.dp)
-                        ) {
-                            Text(
-                                text = "Ready for Files",
-                                style = MaterialTheme.typography.labelSmall.copy(
-                                    color = Color(0xFF8C9DB0),
-                                    fontSize = 9.sp
+                        if (hasPdf) {
+                            MediaBadge(icon = Icons.Default.Description, label = "PDF", color = Color(0xFFD32F2F))
+                        }
+                        if (hasImage) {
+                            MediaBadge(icon = Icons.Default.Image, label = "Image", color = Color(0xFF00796B))
+                        }
+                        if (hasDoc) {
+                            MediaBadge(icon = Icons.Default.Article, label = "Doc", color = Color(0xFF1565C0))
+                        }
+                        if (hasAudio) {
+                            MediaBadge(icon = Icons.Default.Audiotrack, label = "Audio", color = Color(0xFF0277BD))
+                        }
+                        if (hasVideo) {
+                            MediaBadge(icon = Icons.Default.PlayCircle, label = "Video", color = Color(0xFF7B1FA2))
+                        }
+                        if (allItems.size > 1) {
+                            MediaBadge(icon = Icons.Default.AttachFile, label = "${allItems.size} Files", color = GoldDark)
+                        }
+                        if (!courseClass.hasAnyMedia) {
+                            Box(
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(6.dp))
+                                    .background(Color(0xFFF0F3F7))
+                                    .padding(horizontal = 6.dp, vertical = 2.dp)
+                            ) {
+                                Text(
+                                    text = "Ready for Files",
+                                    style = MaterialTheme.typography.labelSmall.copy(
+                                        color = Color(0xFF8C9DB0),
+                                        fontSize = 9.sp
+                                    )
                                 )
-                            )
+                            }
                         }
                     }
-                }
 
-                if (courseClass.quizPassed) {
-                    Row(
-                        modifier = Modifier
-                            .clip(RoundedCornerShape(6.dp))
-                            .background(Color(0xFFDCFCE7))
-                            .padding(horizontal = 6.dp, vertical = 2.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Icon(imageVector = Icons.Default.Quiz, contentDescription = null, tint = SuccessGreen, modifier = Modifier.size(10.dp))
-                        Spacer(modifier = Modifier.width(3.dp))
-                        Text("QUIZ PASSED", color = SuccessGreen, fontWeight = FontWeight.Bold, fontSize = 9.sp)
+                    if (courseClass.quizPassed) {
+                        Row(
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(6.dp))
+                                .background(Color(0xFFDCFCE7))
+                                .padding(horizontal = 6.dp, vertical = 2.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Icon(imageVector = Icons.Default.Quiz, contentDescription = null, tint = SuccessGreen, modifier = Modifier.size(10.dp))
+                            Spacer(modifier = Modifier.width(3.dp))
+                            Text("QUIZ PASSED", color = SuccessGreen, fontWeight = FontWeight.Bold, fontSize = 9.sp)
+                        }
                     }
                 }
             }

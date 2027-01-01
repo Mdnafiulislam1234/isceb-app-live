@@ -4757,6 +4757,12 @@ function buildSinglePageLandscapeVectorPdf({
   logoJpegBytes = null,
   logoPxW = 0,
   logoPxH = 0,
+  ceoSigJpegBytes = null,
+  ceoSigPxW = 0,
+  ceoSigPxH = 0,
+  founderSigJpegBytes = null,
+  founderSigPxW = 0,
+  founderSigPxH = 0,
   measureCtx = null
 }) {
   const enc = new TextEncoder();
@@ -4893,60 +4899,31 @@ function buildSinglePageLandscapeVectorPdf({
   const rightX = pageW - 175;
   const sigPdfY = pdfY(sigTopY);
 
-  const drawPlaceholderSigCurves = (centerX, role) => {
-    const scaleX = 114 / 180;
-    const scaleY = 34 / 56;
-    const ox = centerX - (180 * scaleX) / 2;
-    const topY = sigPdfY + 3 + 56 * scaleY;
-    const px = (x) => (ox + x * scaleX).toFixed(2);
-    const py = (y) => (topY - y * scaleY).toFixed(2);
-    ops.push("q 1 J 1 j");
-    if (role === "CEO") {
-      ops.push("0.055 0.165 0.302 RG 1.45 w");
-      ops.push(
-        `${px(14)} ${py(42)} m ${px(18)} ${py(22)} ${px(24)} ${py(10)} ${px(26)} ${py(11)} c ` +
-        `${px(28)} ${py(12)} ${px(19)} ${py(35)} ${px(20)} ${py(40)} c ` +
-        `${px(21)} ${py(43)} ${px(32)} ${py(26)} ${px(42)} ${py(20)} c ` +
-        `${px(46)} ${py(18)} ${px(43)} ${py(31)} ${px(46)} ${py(33)} c ` +
-        `${px(49)} ${py(35)} ${px(55)} ${py(25)} ${px(59)} ${py(25)} c ` +
-        `${px(63)} ${py(25)} ${px(61)} ${py(33)} ${px(65)} ${py(33)} c ` +
-        `${px(70)} ${py(33)} ${px(75)} ${py(24)} ${px(80)} ${py(26)} c ` +
-        `${px(84)} ${py(28)} ${px(82)} ${py(34)} ${px(88)} ${py(33)} c ` +
-        `${px(95)} ${py(31)} ${px(104)} ${py(16)} ${px(108)} ${py(17)} c ` +
-        `${px(111)} ${py(18)} ${px(103)} ${py(33)} ${px(107)} ${py(35)} c ` +
-        `${px(112)} ${py(37)} ${px(121)} ${py(26)} ${px(126)} ${py(26)} c ` +
-        `${px(130)} ${py(26)} ${px(128)} ${py(33)} ${px(134)} ${py(33)} c ` +
-        `${px(142)} ${py(33)} ${px(153)} ${py(27)} ${px(166)} ${py(24)} c S`
-      );
-      ops.push(`0.8 w ${px(18)} ${py(46)} m ${px(48)} ${py(40)} ${px(94)} ${py(37)} ${px(154)} ${py(39)} c S`);
-    } else {
-      ops.push("0.043 0.133 0.251 RG 1.5 w");
-      ops.push(
-        `${px(12)} ${py(40)} m ${px(22)} ${py(12)} ${px(31)} ${py(7)} ${px(33)} ${py(10)} c ` +
-        `${px(35)} ${py(14)} ${px(29)} ${py(34)} ${px(32)} ${py(37)} c ` +
-        `${px(36)} ${py(40)} ${px(44)} ${py(21)} ${px(51)} ${py(21)} c ` +
-        `${px(56)} ${py(21)} ${px(52)} ${py(34)} ${px(57)} ${py(35)} c ` +
-        `${px(62)} ${py(36)} ${px(69)} ${py(24)} ${px(75)} ${py(24)} c ` +
-        `${px(80)} ${py(24)} ${px(78)} ${py(34)} ${px(84)} ${py(33)} c ` +
-        `${px(92)} ${py(32)} ${px(100)} ${py(15)} ${px(104)} ${py(16)} c ` +
-        `${px(108)} ${py(18)} ${px(99)} ${py(36)} ${px(105)} ${py(37)} c ` +
-        `${px(112)} ${py(38)} ${px(119)} ${py(25)} ${px(127)} ${py(25)} c ` +
-        `${px(133)} ${py(25)} ${px(130)} ${py(33)} ${px(137)} ${py(32)} c ` +
-        `${px(145)} ${py(30)} ${px(155)} ${py(22)} ${px(169)} ${py(21)} c S`
-      );
-      ops.push(`1.05 w ${px(19)} ${py(27)} m ${px(34)} ${py(24)} ${px(48)} ${py(23)} ${px(58)} ${py(24)} c S`);
-      ops.push(`0.8 w ${px(28)} ${py(45)} m ${px(68)} ${py(39)} ${px(116)} ${py(38)} ${px(162)} ${py(42)} c S`);
-    }
-    ops.push("Q");
+  const hasCeoImg = Boolean(showCeoSig && ceoSigJpegBytes && ceoSigPxW > 0 && ceoSigPxH > 0);
+  const hasFounderImg = Boolean(showFounderSig && founderSigJpegBytes && founderSigPxW > 0 && founderSigPxH > 0);
+
+  const drawSignatureXObject = (imName, centerX, pxW, pxH) => {
+    const maxW = 148;
+    const maxH = 42;
+    const scale = Math.min(maxW / pxW, maxH / pxH);
+    const drawW = pxW * scale;
+    const drawH = pxH * scale;
+    const x = centerX - drawW / 2;
+    const y = sigPdfY + 3;
+    ops.push(`q ${drawW.toFixed(2)} 0 0 ${drawH.toFixed(2)} ${x.toFixed(2)} ${y.toFixed(2)} cm /${imName} Do Q`);
   };
 
   if (showCeoSig) {
-    drawPlaceholderSigCurves(leftX, "CEO");
+    if (hasCeoImg) {
+      drawSignatureXObject("Im1", leftX, ceoSigPxW, ceoSigPxH);
+    }
   } else {
     drawCenteredAtX(leftX, "F3", 9.4, sigTopY - 10, "Awaiting CEO Signature", "0.604 0.482 0.337");
   }
   if (showFounderSig) {
-    drawPlaceholderSigCurves(rightX, "FOUNDER");
+    if (hasFounderImg) {
+      drawSignatureXObject("Im2", rightX, founderSigPxW, founderSigPxH);
+    }
   } else {
     drawCenteredAtX(rightX, "F3", 9.4, sigTopY - 10, "Awaiting Founder Signature", "0.604 0.482 0.337");
   }
@@ -4992,9 +4969,18 @@ function buildSinglePageLandscapeVectorPdf({
     return id;
   };
 
+  let nextXObjId = 12;
+  const xObjEntries = [];
+  const logoObjId = hasLogo ? nextXObjId++ : null;
+  if (logoObjId) xObjEntries.push(`/Im0 ${logoObjId} 0 R`);
+  const ceoObjId = hasCeoImg ? nextXObjId++ : null;
+  if (ceoObjId) xObjEntries.push(`/Im1 ${ceoObjId} 0 R`);
+  const founderObjId = hasFounderImg ? nextXObjId++ : null;
+  if (founderObjId) xObjEntries.push(`/Im2 ${founderObjId} 0 R`);
+  const xObjDict = xObjEntries.length ? ` /XObject << ${xObjEntries.join(" ")} >>` : "";
+
   addObj("<< /Type /Catalog /Pages 2 0 R >>");
   addObj("<< /Type /Pages /Kids [3 0 R] /Count 1 >>");
-  const xObjDict = hasLogo ? " /XObject << /Im0 12 0 R >>" : "";
   addObj(
     `<< /Type /Page /Parent 2 0 R /MediaBox [0 0 ${pageW.toFixed(2)} ${pageH.toFixed(2)}] ` +
       `/Resources << /Font << /F1 4 0 R /F2 5 0 R /F3 6 0 R /F4 7 0 R /F5 8 0 R >> ` +
@@ -5019,15 +5005,18 @@ function buildSinglePageLandscapeVectorPdf({
   pushBytes(streamBytes);
   pushText("\nendstream\nendobj\n");
 
-  if (hasLogo) {
+  const appendJpegObj = (objId, bytes, w, h) => {
     offsets.push(offset);
     pushText(
-      `12 0 obj\n<< /Type /XObject /Subtype /Image /Width ${logoPxW} /Height ${logoPxH} ` +
-        `/ColorSpace /DeviceRGB /BitsPerComponent 8 /Filter /DCTDecode /Length ${logoJpegBytes.length} >>\nstream\n`
+      `${objId} 0 obj\n<< /Type /XObject /Subtype /Image /Width ${w} /Height ${h} ` +
+        `/ColorSpace /DeviceRGB /BitsPerComponent 8 /Filter /DCTDecode /Length ${bytes.length} >>\nstream\n`
     );
-    pushBytes(logoJpegBytes);
+    pushBytes(bytes);
     pushText("\nendstream\nendobj\n");
-  }
+  };
+  if (logoObjId) appendJpegObj(logoObjId, logoJpegBytes, logoPxW, logoPxH);
+  if (ceoObjId) appendJpegObj(ceoObjId, ceoSigJpegBytes, ceoSigPxW, ceoSigPxH);
+  if (founderObjId) appendJpegObj(founderObjId, founderSigJpegBytes, founderSigPxW, founderSigPxH);
 
   const xrefStart = offset;
   pushText(`xref\n0 ${offsets.length}\n0000000000 65535 f \n`);
@@ -5127,12 +5116,43 @@ async function exportLandscapeCertificatePdf(certRecord, signerConfig, { preview
     }
   }
 
+  const rasterizeSignatureOnParchment = async (url) => {
+    const img = await loadImageAsset(url);
+    if (!img || img.width <= 0 || img.height <= 0) return { bytes: null, w: 0, h: 0 };
+    const w = img.naturalWidth || img.width;
+    const h = img.naturalHeight || img.height;
+    const c = document.createElement("canvas");
+    c.width = w;
+    c.height = h;
+    const ctx = c.getContext("2d");
+    ctx.fillStyle = "#F7E9E0";
+    ctx.fillRect(0, 0, w, h);
+    ctx.drawImage(img, 0, 0, w, h);
+    const blob = await new Promise((resolve) => c.toBlob(resolve, "image/jpeg", 0.96));
+    return {
+      bytes: blob ? new Uint8Array(await blob.arrayBuffer()) : null,
+      w,
+      h
+    };
+  };
+
+  const [ceoSig, founderSig] = await Promise.all([
+    rasterizeSignatureOnParchment("./sig-ceo.png"),
+    rasterizeSignatureOnParchment("./sig-founder.png")
+  ]);
+
   const pdfBytes = buildSinglePageLandscapeVectorPdf({
     certRecord,
     signerConfig,
     logoJpegBytes,
     logoPxW,
     logoPxH,
+    ceoSigJpegBytes: ceoSig.bytes,
+    ceoSigPxW: ceoSig.w,
+    ceoSigPxH: ceoSig.h,
+    founderSigJpegBytes: founderSig.bytes,
+    founderSigPxW: founderSig.w,
+    founderSigPxH: founderSig.h,
     measureCtx
   });
   const pdfBlob = new Blob([pdfBytes], { type: "application/pdf" });
@@ -5321,7 +5341,7 @@ function renderLearning() {
               <div class="cert-sig-space">
                 ${
                   displayedCert.isDemo || displayedCert.ceoSigned
-                    ? `<img src="./sig-ceo.svg" class="cert-sig-img" alt="${escapeHtml(leftSignerName)} signature" />`
+                    ? `<img src="./sig-ceo.png" class="cert-sig-img" alt="${escapeHtml(leftSignerName)} signature" />`
                     : `<span class="cert-sig-pending">Awaiting Signature</span>`
                 }
               </div>
@@ -5343,7 +5363,7 @@ function renderLearning() {
               <div class="cert-sig-space">
                 ${
                   displayedCert.isDemo || displayedCert.founderSigned
-                    ? `<img src="./sig-founder.svg" class="cert-sig-img" alt="${escapeHtml(rightSignerName)} signature" />`
+                    ? `<img src="./sig-founder.png" class="cert-sig-img" alt="${escapeHtml(rightSignerName)} signature" />`
                     : `<span class="cert-sig-pending">Awaiting Signature</span>`
                 }
               </div>

@@ -1345,7 +1345,7 @@ button, input, select, textarea {
 }
 
 .cert-sig-space {
-  height: 44px;
+  height: 48px;
   display: flex;
   align-items: flex-end;
   justify-content: center;
@@ -1353,8 +1353,8 @@ button, input, select, textarea {
 }
 
 .cert-sig-img {
-  max-width: 148px;
-  height: 38px;
+  max-width: 168px;
+  height: 42px;
   object-fit: contain;
   display: block;
 }

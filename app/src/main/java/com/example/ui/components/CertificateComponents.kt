@@ -418,13 +418,13 @@ fun CertificatePreviewCard(
                                 painter = androidx.compose.ui.res.painterResource(id = com.example.R.drawable.sig_ceo_placeholder),
                                 contentDescription = "CEO Signature - ${leftSigner.name}",
                                 modifier = Modifier
-                                    .height(30.dp)
-                                    .fillMaxWidth(0.75f),
+                                    .height(36.dp)
+                                    .fillMaxWidth(0.84f),
                                 contentScale = androidx.compose.ui.layout.ContentScale.Fit
                             )
                         } else {
                             Box(
-                                modifier = Modifier.height(30.dp),
+                                modifier = Modifier.height(36.dp),
                                 contentAlignment = Alignment.BottomCenter
                             ) {
                                 Text(
@@ -476,13 +476,13 @@ fun CertificatePreviewCard(
                                 painter = androidx.compose.ui.res.painterResource(id = com.example.R.drawable.sig_founder_placeholder),
                                 contentDescription = "Founder Signature - ${rightSigner.name}",
                                 modifier = Modifier
-                                    .height(30.dp)
-                                    .fillMaxWidth(0.75f),
+                                    .height(36.dp)
+                                    .fillMaxWidth(0.84f),
                                 contentScale = androidx.compose.ui.layout.ContentScale.Fit
                             )
                         } else {
                             Box(
-                                modifier = Modifier.height(30.dp),
+                                modifier = Modifier.height(36.dp),
                                 contentAlignment = Alignment.BottomCenter
                             ) {
                                 Text(

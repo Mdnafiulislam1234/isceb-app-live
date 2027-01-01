@@ -1758,7 +1758,7 @@ class SupplyChainViewModel(application: Application) : AndroidViewModel(applicat
                     cloudSyncRepository?.issueCertificateInCloud(cert)
                 }
             }
-            showNotification("Certificate generated (ID: ${cert.certificateId}) — awaiting CEO & Founder signature approval.")
+            showNotification("Certificate generated (ID: ${cert.certificateId}) — awaiting Md. Amirul Islam's approval to attach both signatures.")
             cert
         } else {
             showNotification("Ineligible: Complete all required lessons, exams & assignments.", isError = true)
@@ -1903,29 +1903,28 @@ class SupplyChainViewModel(application: Application) : AndroidViewModel(applicat
         }
     }
 
-    fun approveCertificateSignature(certId: String, signatoryRole: String): CertificateRecord? {
-        if (!isAdminLoggedIn.value) {
-            showNotification("Only Administrators can approve certificate signatures.", isError = true)
+    fun approveCertificateSignature(certId: String, signatoryRole: String = "BOTH"): CertificateRecord? {
+        val isFounder = isAdminLoggedIn.value && (
+            currentUser.value.id == com.example.auth.AdminAuthManager.ADMIN_AMIRUL_ID ||
+                currentUser.value.email.trim().equals("amirul.islam@isceb.org", ignoreCase = true)
+            )
+        if (!isFounder) {
+            showNotification("Only Md. Amirul Islam (Founder of ISCEB) is authorized to approve & attach certificate signatures.", isError = true)
             return null
         }
-        val normalizedRole = signatoryRole.uppercase(java.util.Locale.US)
-        val signerName = if (normalizedRole == "CEO" || normalizedRole == "LEFT") {
-            adminSettings.value.leftSignerName.ifBlank { "Hasina Akter Khan" }
-        } else {
-            adminSettings.value.authorizedSignerName.ifBlank { "Md. Amirul Islam" }
-        }
+        val founderName = adminSettings.value.authorizedSignerName.ifBlank { "Md. Amirul Islam" }
         val updated = repository.approveCertificateSignature(
             certId = certId,
-            signatoryRole = normalizedRole,
-            signerName = signerName,
-            signerUid = currentUser.value.id
+            signatoryRole = "BOTH",
+            signerName = founderName,
+            signerUid = currentUser.value.id,
+            approverEmail = currentUser.value.email
         )
         if (updated != null) {
-            val roleLabel = if (normalizedRole == "CEO" || normalizedRole == "LEFT") "CEO (Hasina Akter Khan)" else "Founder (Md. Amirul Islam)"
             val log = repository.recordAuditLog(
-                actionType = if (updated.status == com.example.model.CertificateStatus.VALID) "CERTIFICATE_SIGNED_VALID" else "CERTIFICATE_SIGNATURE_APPROVED",
+                actionType = "CERTIFICATE_SIGNED_VALID",
                 targetId = certId,
-                summary = "$roleLabel signature approved for $certId (${updated.signatureCount}/2) — Status: ${updated.status.name}"
+                summary = "Approved by $founderName — both Hasina Akter Khan & Md. Amirul Islam signatures attached for $certId (VALID)"
             )
             viewModelScope.launch {
                 if (cloudAuthUser.value != null) {
@@ -1939,14 +1938,9 @@ class SupplyChainViewModel(application: Application) : AndroidViewModel(applicat
             if (previewCertificate.value?.certificateId == certId) {
                 previewCertificate.value = updated
             }
-            val msg = if (updated.status == com.example.model.CertificateStatus.VALID) {
-                "$roleLabel signed! Both signatures complete — certificate is now VALID."
-            } else {
-                "$roleLabel signed (1/2). Awaiting the other signatory to become VALID."
-            }
-            showNotification(msg)
+            showNotification("Approved! Both signatures attached — certificate $certId is now VALID.")
         } else {
-            showNotification("Unable to apply signature approval.", isError = true)
+            showNotification("Unable to apply approval.", isError = true)
         }
         return updated
     }

@@ -2888,9 +2888,16 @@ async function updateCertificateApprovalInFirestore(normCert) {
   }
 }
 
-async function approveCertificateSignatureByAdmin(serial, signatoryRole) {
-  if (!isAdminUser()) {
-    showToast("Admin sign-in required to approve certificate signatures.", true);
+function isAuthorizedFounderApprover() {
+  if (!isAdminUser()) return false;
+  const active = getActiveUser();
+  const email = String(active?.email || "").trim().toLowerCase();
+  return active?.id === ADMIN_AMIRUL_ID || email === "amirul.islam@isceb.org";
+}
+
+async function approveCertificateSignatureByAdmin(serial) {
+  if (!isAuthorizedFounderApprover()) {
+    showToast("Only Md. Amirul Islam (Founder of ISCEB) is authorized to approve & attach certificate signatures.", true);
     return;
   }
   const activeAdmin = getActiveUser();
@@ -2900,27 +2907,25 @@ async function approveCertificateSignatureByAdmin(serial, signatoryRole) {
     return;
   }
   if (target.status === "REVOKED") {
-    showToast("Reinstate this certificate before adding signatures.", true);
+    showToast("Reinstate this certificate before approving signatures.", true);
     return;
   }
   const nowMs = Date.now();
-  const next = { ...target };
-  const isCeo = signatoryRole === "CEO";
-  const signerDisplay = isCeo
-    ? (state.settings.leftSignerName || "Hasina Akter Khan")
-    : (state.settings.authorizedSignerName || "Md. Amirul Islam");
+  const ceoName = state.settings.leftSignerName || "Hasina Akter Khan";
+  const founderName = state.settings.authorizedSignerName || "Md. Amirul Islam";
   const signerUid = cloudUser?.uid || activeAdmin.id || "";
-  if (isCeo) {
-    next.ceoSigned = true;
-    next.ceoSignedBy = signerDisplay;
-    next.ceoSignedUid = signerUid;
-    next.ceoSignedAtMs = nowMs;
-  } else {
-    next.founderSigned = true;
-    next.founderSignedBy = signerDisplay;
-    next.founderSignedUid = signerUid;
-    next.founderSignedAtMs = nowMs;
-  }
+  const next = {
+    ...target,
+    ceoSigned: true,
+    ceoSignedBy: ceoName,
+    ceoSignedUid: signerUid,
+    ceoSignedAtMs: nowMs,
+    founderSigned: true,
+    founderSignedBy: founderName,
+    founderSignedUid: signerUid,
+    founderSignedAtMs: nowMs,
+    status: "VALID"
+  };
   const normalized = normalizeCertificateRecord(next);
 
   const cloudIdx = cloudCertificatesList.findIndex((c) => c.serial === serial);
@@ -2935,10 +2940,7 @@ async function approveCertificateSignatureByAdmin(serial, signatoryRole) {
   saveState();
 
   const synced = cloudUser ? await updateCertificateApprovalInFirestore(normalized) : false;
-  const statusMsg = normalized.isFullySigned
-    ? `${isCeo ? "CEO" : "Founder"} signature added — Certificate ${serial} is now VALID (2/2 signed)!`
-    : `${isCeo ? "CEO" : "Founder"} signature added (1/2) — awaiting ${isCeo ? "Founder" : "CEO"} approval.`;
-  showToast(`${statusMsg}${synced ? " (Synced to Cloud)" : ""}`);
+  showToast(`Approved by ${founderName}! Both signatures attached — Certificate ${serial} is now VALID.${synced ? " (Synced to Cloud)" : ""}`);
   render();
 }
 
@@ -2975,10 +2977,8 @@ async function toggleCertificateRevokeByAdmin(serial) {
 
 function renderAdminDualSignatureQueueCard() {
   const certs = getMergedCertificatesForAdmin();
-  const ceoPendingCount = certs.filter((c) => c.status !== "REVOKED" && !c.ceoSigned).length;
-  const founderPendingCount = certs.filter((c) => c.status !== "REVOKED" && !c.founderSigned).length;
-  const leftName = state.settings.leftSignerName || "Hasina Akter Khan";
-  const leftTitle = state.settings.leftSignerTitle || "Chairman & CEO";
+  const pendingCount = certs.filter((c) => c.status !== "REVOKED" && (!c.ceoSigned || !c.founderSigned)).length;
+  const canApprove = isAuthorizedFounderApprover();
   const rightName = state.settings.authorizedSignerName || "Md. Amirul Islam";
   const rightTitle = state.settings.authorizedSignerTitle || "Founder of ISCEB";
 
@@ -2986,32 +2986,24 @@ function renderAdminDualSignatureQueueCard() {
     <div class="card" id="adminCertApprovalsSection" style="margin-bottom: 16px;">
       <div class="flex-header-between" style="margin-bottom: 10px;">
         <div>
-          <span class="badge ${ceoPendingCount + founderPendingCount > 0 ? "badge-warn" : "badge-ok"}">
-            DUAL-SIGNATURE APPROVALS (${ceoPendingCount + founderPendingCount} PENDING)
+          <span class="badge ${pendingCount > 0 ? "badge-warn" : "badge-ok"}">
+            CERTIFICATE APPROVALS (${pendingCount} PENDING)
           </span>
-          <h3 style="margin: 6px 0 2px; color: var(--navy);">Certificate Signature Notifications &amp; Queue</h3>
+          <h3 style="margin: 6px 0 2px; color: var(--navy);">Certificate Signature Approval Queue</h3>
           <p style="margin: 0; font-size: 12px; color: var(--muted);">
-            Newly generated student certificates start unsigned. Both CEO &amp; Founder must approve before a certificate becomes VALID (2/2). Temporary placeholder signatures are active until official PNGs are supplied.
+            Newly generated student certificates start unsigned (NOT VALID) until <strong>${escapeHtml(rightName)}</strong> approves. One approval attaches both official signatures (<strong>Hasina Akter Khan</strong> &amp; <strong>${escapeHtml(rightName)}</strong>) and validates the certificate. Temporary placeholder signatures are active until official PNGs are supplied.
           </p>
         </div>
         <button type="button" class="btn btn-outline btn-sm" data-action="refresh-cloud-certs">Refresh Cloud Certificates</button>
       </div>
 
-      <div class="dual-sig-summary-grid">
-        <div class="dual-sig-summary-box ${ceoPendingCount === 0 ? "all-clear" : ""}">
-          <div>
-            <div style="font-size: 12.5px; font-weight: 800; color: var(--navy);">${escapeHtml(leftName)}</div>
-            <div style="font-size: 11px; color: var(--muted);">${escapeHtml(leftTitle)}</div>
-          </div>
-          <span class="badge ${ceoPendingCount > 0 ? "badge-warn" : "badge-ok"}">${ceoPendingCount > 0 ? `${ceoPendingCount} Pending` : "All Signed"}</span>
+      <div class="dual-sig-summary-box ${pendingCount === 0 ? "all-clear" : ""}" style="margin-bottom: 12px;">
+        <div>
+          <div style="font-size: 11px; font-weight: 800; color: var(--navy);">Authorized Approver</div>
+          <div style="font-size: 13px; font-weight: 800; color: var(--navy);">${escapeHtml(rightName)} <span style="font-size: 11px; font-weight: 600; color: var(--muted);">• ${escapeHtml(rightTitle)}</span></div>
+          ${!canApprove ? `<div style="font-size: 11px; font-weight: 700; color: #B45309; margin-top: 2px;">View-only access: Only Md. Amirul Islam (amirul.islam@isceb.org) can press Approve &amp; Sign.</div>` : ""}
         </div>
-        <div class="dual-sig-summary-box ${founderPendingCount === 0 ? "all-clear" : ""}">
-          <div>
-            <div style="font-size: 12.5px; font-weight: 800; color: var(--navy);">${escapeHtml(rightName)}</div>
-            <div style="font-size: 11px; color: var(--muted);">${escapeHtml(rightTitle)}</div>
-          </div>
-          <span class="badge ${founderPendingCount > 0 ? "badge-warn" : "badge-ok"}">${founderPendingCount > 0 ? `${founderPendingCount} Pending` : "All Signed"}</span>
-        </div>
+        <span class="badge ${pendingCount > 0 ? "badge-warn" : "badge-ok"}">${pendingCount > 0 ? `${pendingCount} Pending` : "All Approved"}</span>
       </div>
 
       ${
@@ -3027,9 +3019,7 @@ function renderAdminDualSignatureQueueCard() {
                   ? "VALID (2/2)"
                   : c.status === "REVOKED"
                     ? "REVOKED"
-                    : c.status === "PARTIALLY_SIGNED"
-                      ? "PARTIAL (1/2)"
-                      : "PENDING (0/2)";
+                    : "PENDING APPROVAL";
                 return `
                   <div class="dual-sig-cert-card ${isPending ? "is-pending" : ""}">
                     <div class="flex-header-between" style="align-items: flex-start;">
@@ -3045,12 +3035,17 @@ function renderAdminDualSignatureQueueCard() {
                       </div>
                     </div>
                     <div style="display: flex; gap: 8px; flex-wrap: wrap; align-items: center;">
-                      <span class="badge ${c.ceoSigned ? "badge-ok" : "badge-warn"}">CEO: ${c.ceoSigned ? "Signed ✓" : "Pending"}</span>
-                      <span class="badge ${c.founderSigned ? "badge-ok" : "badge-warn"}">Founder: ${c.founderSigned ? "Signed ✓" : "Pending"}</span>
+                      <span class="badge ${c.ceoSigned ? "badge-ok" : "badge-warn"}">Hasina Akter Khan (CEO): ${c.ceoSigned ? "Signed ✓" : "Pending"}</span>
+                      <span class="badge ${c.founderSigned ? "badge-ok" : "badge-warn"}">Md. Amirul Islam (Founder): ${c.founderSigned ? "Signed ✓" : "Pending"}</span>
                     </div>
-                    <div style="display: flex; gap: 8px; flex-wrap: wrap;">
-                      ${!c.ceoSigned && c.status !== "REVOKED" ? `<button type="button" class="btn btn-primary btn-sm" data-action="admin-sign-cert-ceo" data-serial="${escapeHtml(c.serial)}">Approve &amp; Sign (CEO)</button>` : ""}
-                      ${!c.founderSigned && c.status !== "REVOKED" ? `<button type="button" class="btn btn-gold btn-sm" data-action="admin-sign-cert-founder" data-serial="${escapeHtml(c.serial)}">Approve &amp; Sign (Founder)</button>` : ""}
+                    <div style="display: flex; gap: 8px; flex-wrap: wrap; align-items: center;">
+                      ${
+                        isPending
+                          ? (canApprove
+                              ? `<button type="button" class="btn btn-gold btn-sm" data-action="admin-approve-cert-both" data-serial="${escapeHtml(c.serial)}">Approve &amp; Sign (Attach Both Signatures)</button>`
+                              : `<span class="badge badge-navy">Awaiting Md. Amirul Islam's Approval</span>`)
+                          : ""
+                      }
                       <button type="button" class="btn btn-outline btn-sm" data-action="admin-toggle-cert-revoke" data-serial="${escapeHtml(c.serial)}">${c.status === "REVOKED" ? "Reinstate" : "Revoke"}</button>
                     </div>
                   </div>
@@ -5238,10 +5233,8 @@ function renderLearning() {
         ${
           cert && !cert.isFullySigned && cert.status !== "REVOKED"
             ? `<div style="margin-bottom: 12px; padding: 10px 12px; border-radius: 10px; background: #FFFBEB; border: 1.5px solid #F59E0B; color: #92400E; font-size: 12.5px;">
-                <strong>Awaiting Official Dual Signatures (${cert.signatureCount}/2) — Not Yet Valid</strong><br/>
-                Your certificate request has been sent to the Admin Panel for approval:<br/>
-                • <strong>${escapeHtml(leftSignerName)}</strong> (${escapeHtml(leftSignerTitle)}): ${cert.ceoSigned ? "Signed ✓" : "Pending Approval"}<br/>
-                • <strong>${escapeHtml(rightSignerName)}</strong> (${escapeHtml(rightSignerTitle)}): ${cert.founderSigned ? "Signed ✓" : "Pending Approval"}
+                <strong>Awaiting Official Approval — Not Yet Valid</strong><br/>
+                Your certificate request has been sent to the Admin Panel. Once <strong>${escapeHtml(rightSignerName)}</strong> (${escapeHtml(rightSignerTitle)}) approves it, both official signatures (<strong>${escapeHtml(leftSignerName)}</strong> &amp; <strong>${escapeHtml(rightSignerName)}</strong>) will be attached and your certificate will become VALID.
               </div>`
             : ""
         }
@@ -6894,11 +6887,11 @@ function renderAdmin() {
         ? `<div class="card" style="margin-bottom: 16px; background: #FFFDF4; border: 1.5px solid #D97706;">
             <div style="display: flex; justify-content: space-between; align-items: center; gap: 12px; flex-wrap: wrap;">
               <div>
-                <span class="badge badge-warn">CERTIFICATE SIGNATURE NOTIFICATIONS (${pendingCertApprovalsCount})</span>
-                <h3 style="margin: 6px 0 4px; color: var(--navy); font-size: 16px;">${pendingCertApprovalsCount} certificate(s) awaiting CEO &amp; Founder signatures</h3>
-                <p style="margin: 0; font-size: 12.5px; color: #78350F;">Approve &amp; attach official signatures below so students receive VALID diplomas.</p>
+                <span class="badge badge-warn">CERTIFICATE APPROVAL NOTIFICATIONS (${pendingCertApprovalsCount})</span>
+                <h3 style="margin: 6px 0 4px; color: var(--navy); font-size: 16px;">${pendingCertApprovalsCount} certificate(s) awaiting Md. Amirul Islam's approval</h3>
+                <p style="margin: 0; font-size: 12.5px; color: #78350F;">Approving once attaches both Hasina Akter Khan &amp; Md. Amirul Islam signatures and marks the diploma VALID.</p>
               </div>
-              <button type="button" class="btn btn-primary btn-sm" data-action="jump-to-cert-approvals">Review Signatures</button>
+              <button type="button" class="btn btn-primary btn-sm" data-action="jump-to-cert-approvals">Review Approvals</button>
             </div>
           </div>`
         : ""
@@ -8387,7 +8380,7 @@ function setupListeners() {
       saveState();
       pushCertificateToFirestore(newCert).then((synced) => {
         showToast(
-          `Unsigned certificate generated (${serial}) — sent to Admin Panel for CEO & Founder signatures${synced ? " (Cloud Synced)." : "."}`
+          `Unsigned certificate generated (${serial}) — sent to Admin Panel for Md. Amirul Islam's approval${synced ? " (Cloud Synced)." : "."}`
         );
         render();
       });
@@ -8416,10 +8409,10 @@ function setupListeners() {
       fetchCloudCertificates(true).then(() => render());
     } else if (action === "jump-to-cert-approvals") {
       document.getElementById("adminCertApprovalsSection")?.scrollIntoView({ behavior: "smooth", block: "start" });
-    } else if (action === "admin-sign-cert-ceo") {
-      approveCertificateSignatureByAdmin(actBtn.dataset.serial, "CEO");
-    } else if (action === "admin-sign-cert-founder") {
-      approveCertificateSignatureByAdmin(actBtn.dataset.serial, "FOUNDER");
+    } else if (action === "admin-approve-cert-both") {
+      approveCertificateSignatureByAdmin(actBtn.dataset.serial);
+    } else if (action === "admin-sign-cert-ceo" || action === "admin-sign-cert-founder") {
+      approveCertificateSignatureByAdmin(actBtn.dataset.serial);
     } else if (action === "admin-toggle-cert-revoke") {
       toggleCertificateRevokeByAdmin(actBtn.dataset.serial);
     } else if (action === "download-certificate-pdf" || action === "zoom-certificate-pdf") {

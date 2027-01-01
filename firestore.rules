@@ -38,6 +38,12 @@ service cloud.firestore {
       );
     }
 
+    function isFounderApprover() {
+      return isSignedIn() &&
+             request.auth.token.email == 'amirul.islam@isceb.org' &&
+             request.auth.token.email_verified == true;
+    }
+
     function isSpecificAdminEmail(adminId) {
       return isSignedIn() &&
              request.auth.token.email_verified == true && (
@@ -425,7 +431,7 @@ service cloud.firestore {
                            (!('ceoSigned' in incoming()) || incoming().ceoSigned == false) &&
                            (!('founderSigned' in incoming()) || incoming().founderSigned == false)
                          ) ||
-                         (isAdmin() && incoming().status in ['PENDING_SIGNATURES', 'PARTIALLY_SIGNED', 'VALID'])
+                         (isFounderApprover() && incoming().status in ['PENDING_SIGNATURES', 'PARTIALLY_SIGNED', 'VALID'])
                        ) &&
                        (!('revocationReason' in incoming()) || incoming().revocationReason == null) &&
                        (!('revocationTimestamp' in incoming()) || incoming().revocationTimestamp == null) &&
@@ -435,7 +441,30 @@ service cloud.firestore {
                        isValidCertificate(incoming()) &&
                        incoming().studentId == existing().studentId &&
                        incoming().certificateId == existing().certificateId &&
-                       incoming().createdAt == existing().createdAt;
+                       incoming().createdAt == existing().createdAt &&
+                       incoming().diff(existing()).affectedKeys().hasOnly([
+                         'status', 'ceoSigned', 'ceoSignedBy', 'ceoSignedUid', 'ceoSignedAtMs',
+                         'founderSigned', 'founderSignedBy', 'founderSignedUid', 'founderSignedAtMs',
+                         'revocationReason', 'revocationTimestamp', 'updatedAt'
+                       ]) &&
+                       (
+                         isFounderApprover() || (
+                           !incoming().diff(existing()).affectedKeys().hasAny([
+                             'ceoSigned', 'ceoSignedBy', 'ceoSignedUid', 'ceoSignedAtMs',
+                             'founderSigned', 'founderSignedBy', 'founderSignedUid', 'founderSignedAtMs'
+                           ]) && (
+                             incoming().status == existing().status ||
+                             incoming().status == 'REVOKED' ||
+                             (
+                               existing().status == 'REVOKED' && (
+                                 (incoming().status == 'PENDING_SIGNATURES' && (!('ceoSigned' in existing()) || existing().ceoSigned == false) && (!('founderSigned' in existing()) || existing().founderSigned == false)) ||
+                                 (incoming().status == 'PARTIALLY_SIGNED' && (existing().ceoSigned == true || existing().founderSigned == true) && !(existing().ceoSigned == true && existing().founderSigned == true)) ||
+                                 (incoming().status == 'VALID' && existing().ceoSigned == true && existing().founderSigned == true)
+                               )
+                             )
+                           )
+                         )
+                       );
       allow delete: if isSignedIn() && request.auth.uid == userId && isValidId(certificateId);
     }
 
@@ -453,7 +482,7 @@ service cloud.firestore {
                            (!('ceoSigned' in incoming()) || incoming().ceoSigned == false) &&
                            (!('founderSigned' in incoming()) || incoming().founderSigned == false)
                          ) ||
-                         (isAdmin() && incoming().status in ['PENDING_SIGNATURES', 'PARTIALLY_SIGNED', 'VALID'])
+                         (isFounderApprover() && incoming().status in ['PENDING_SIGNATURES', 'PARTIALLY_SIGNED', 'VALID'])
                        ) &&
                        (!('revocationReason' in incoming()) || incoming().revocationReason == null) &&
                        (!('revocationTimestamp' in incoming()) || incoming().revocationTimestamp == null) &&
@@ -468,7 +497,25 @@ service cloud.firestore {
                          'status', 'ceoSigned', 'ceoSignedBy', 'ceoSignedUid', 'ceoSignedAtMs',
                          'founderSigned', 'founderSignedBy', 'founderSignedUid', 'founderSignedAtMs',
                          'revocationReason', 'revocationTimestamp', 'updatedAt'
-                       ]);
+                       ]) &&
+                       (
+                         isFounderApprover() || (
+                           !incoming().diff(existing()).affectedKeys().hasAny([
+                             'ceoSigned', 'ceoSignedBy', 'ceoSignedUid', 'ceoSignedAtMs',
+                             'founderSigned', 'founderSignedBy', 'founderSignedUid', 'founderSignedAtMs'
+                           ]) && (
+                             incoming().status == existing().status ||
+                             incoming().status == 'REVOKED' ||
+                             (
+                               existing().status == 'REVOKED' && (
+                                 (incoming().status == 'PENDING_SIGNATURES' && (!('ceoSigned' in existing()) || existing().ceoSigned == false) && (!('founderSigned' in existing()) || existing().founderSigned == false)) ||
+                                 (incoming().status == 'PARTIALLY_SIGNED' && (existing().ceoSigned == true || existing().founderSigned == true) && !(existing().ceoSigned == true && existing().founderSigned == true)) ||
+                                 (incoming().status == 'VALID' && existing().ceoSigned == true && existing().founderSigned == true)
+                               )
+                             )
+                           )
+                         )
+                       );
       allow delete: if false;
     }
 

@@ -843,7 +843,7 @@ fun CertificateVerificationScreen(
                             if (isPendingSigs) {
                                 Spacer(modifier = Modifier.height(8.dp))
                                 Text(
-                                    text = "CEO (Hasina Akter Khan): ${if (cert.ceoSigned) "Signed ✓" else "Pending"}  •  Founder (Md. Amirul Islam): ${if (cert.founderSigned) "Signed ✓" else "Pending"}",
+                                    text = "Awaiting Md. Amirul Islam's approval to attach official signatures (Hasina Akter Khan & Md. Amirul Islam).",
                                     style = MaterialTheme.typography.bodySmall.copy(
                                         color = Color(0xFF92400E),
                                         fontWeight = FontWeight.SemiBold

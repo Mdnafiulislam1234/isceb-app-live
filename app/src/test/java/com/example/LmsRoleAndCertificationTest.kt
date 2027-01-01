@@ -201,27 +201,27 @@ class LmsRoleAndCertificationTest {
         assertTrue(repository.reinstateCertificate(issued.certificateId))
         assertEquals(CertificateStatus.PENDING_SIGNATURES, repository.verifyCertificateById(issued.certificateId)?.status)
 
-        // Dual-signature approval: CEO first -> PARTIALLY_SIGNED (1/2), Founder second -> VALID (2/2)
-        val afterCeo = repository.approveCertificateSignature(
+        // Unauthorized approver (Developer admin-1) MUST be rejected
+        val devAttempt = repository.approveCertificateSignature(
             certId = issued.certificateId,
-            signatoryRole = "CEO",
-            signerName = "Hasina Akter Khan",
-            signerUid = "admin-ceo"
+            signerName = "Md. Nafiul Islam Nahin",
+            signerUid = "admin-1",
+            approverEmail = "www.mdnafiulislam@gmail.com"
         )
-        assertNotNull(afterCeo)
-        assertEquals(CertificateStatus.PARTIALLY_SIGNED, afterCeo!!.status)
-        assertTrue(afterCeo.ceoSigned)
-        assertFalse(afterCeo.founderSigned)
-        assertEquals(1, afterCeo.signatureCount)
+        assertNull("Developer must not be authorized to approve certificate signatures", devAttempt)
+        assertEquals(CertificateStatus.PENDING_SIGNATURES, repository.verifyCertificateById(issued.certificateId)?.status)
 
+        // Authorized Founder (Md. Amirul Islam, admin-2) one-click approval attaches BOTH signatures -> VALID (2/2)
         val afterFounder = repository.approveCertificateSignature(
             certId = issued.certificateId,
-            signatoryRole = "FOUNDER",
             signerName = "Md. Amirul Islam",
-            signerUid = "admin-2"
+            signerUid = "admin-2",
+            approverEmail = "amirul.islam@isceb.org"
         )
         assertNotNull(afterFounder)
         assertEquals(CertificateStatus.VALID, afterFounder!!.status)
+        assertTrue(afterFounder.ceoSigned)
+        assertTrue(afterFounder.founderSigned)
         assertTrue(afterFounder.isFullySigned)
         assertEquals(2, afterFounder.signatureCount)
 

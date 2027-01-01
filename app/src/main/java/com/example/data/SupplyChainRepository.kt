@@ -1730,36 +1730,32 @@ class SupplyChainRepository(
 
     fun approveCertificateSignature(
         certId: String,
-        signatoryRole: String,
-        signerName: String,
-        signerUid: String
+        signatoryRole: String = "BOTH",
+        signerName: String = "",
+        signerUid: String = "",
+        approverEmail: String = ""
     ): CertificateRecord? {
+        val isAuthorizedFounder = signerUid == com.example.auth.AdminAuthManager.ADMIN_AMIRUL_ID ||
+            approverEmail.trim().equals("amirul.islam@isceb.org", ignoreCase = true)
+        if (!isAuthorizedFounder) return null
         val found = _issuedCertificates.value.find { it.certificateId == certId } ?: return null
         if (found.status == CertificateStatus.REVOKED) return null
         val now = System.currentTimeMillis()
-        val updatedBase = when (signatoryRole.uppercase(Locale.US)) {
-            "CEO", "LEFT" -> found.copy(
-                ceoSigned = true,
-                ceoSignedBy = signerName.ifBlank { _adminSettings.value.leftSignerName },
-                ceoSignedUid = signerUid,
-                ceoSignedAtMs = now
-            )
-            "FOUNDER", "RIGHT" -> found.copy(
-                founderSigned = true,
-                founderSignedBy = signerName.ifBlank { _adminSettings.value.authorizedSignerName },
-                founderSignedUid = signerUid,
-                founderSignedAtMs = now
-            )
-            else -> return null
-        }
-        val resolvedStatus = when {
-            updatedBase.ceoSigned && updatedBase.founderSigned -> CertificateStatus.VALID
-            updatedBase.ceoSigned || updatedBase.founderSigned -> CertificateStatus.PARTIALLY_SIGNED
-            else -> CertificateStatus.PENDING_SIGNATURES
-        }
-        val withStatus = updatedBase.copy(status = resolvedStatus)
-        val regeneratedFile = CertificatePdfGenerator.generateCertificatePdf(context, withStatus)
-        val finalRecord = withStatus.copy(filePath = regeneratedFile.absolutePath)
+        val ceoName = _adminSettings.value.leftSignerName.ifBlank { "Hasina Akter Khan" }
+        val founderName = signerName.ifBlank { _adminSettings.value.authorizedSignerName.ifBlank { "Md. Amirul Islam" } }
+        val withBothSigned = found.copy(
+            ceoSigned = true,
+            ceoSignedBy = ceoName,
+            ceoSignedUid = signerUid,
+            ceoSignedAtMs = now,
+            founderSigned = true,
+            founderSignedBy = founderName,
+            founderSignedUid = signerUid,
+            founderSignedAtMs = now,
+            status = CertificateStatus.VALID
+        )
+        val regeneratedFile = CertificatePdfGenerator.generateCertificatePdf(context, withBothSigned)
+        val finalRecord = withBothSigned.copy(filePath = regeneratedFile.absolutePath)
         val updatedList = _issuedCertificates.value.map { if (it.certificateId == certId) finalRecord else it }
         _issuedCertificates.value = updatedList
         persistCertificates(updatedList)

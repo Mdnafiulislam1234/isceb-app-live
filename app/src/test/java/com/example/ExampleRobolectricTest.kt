@@ -358,24 +358,26 @@ class ExampleRobolectricTest {
         assertEquals(CertificateStatus.PENDING_SIGNATURES, pendingVerified!!.status)
         assertEquals(cert.certificateId, pendingVerified.certificateId)
 
-        // Approve both CEO & Founder signatures -> becomes VALID (2/2)
-        val partialCert = repository.approveCertificateSignature(
+        // Unauthorized approver cannot sign
+        val unauthorized = repository.approveCertificateSignature(
             certId = cert.certificateId,
-            signatoryRole = "CEO",
-            signerName = "Hasina Akter Khan",
-            signerUid = "admin-ceo"
+            signerName = "Md. Nafiul Islam Nahin",
+            signerUid = "admin-1",
+            approverEmail = "www.mdnafiulislam@gmail.com"
         )
-        assertNotNull(partialCert)
-        assertEquals(CertificateStatus.PARTIALLY_SIGNED, partialCert!!.status)
+        assertNull(unauthorized)
 
+        // Founder (Md. Amirul Islam) approves once -> attaches BOTH CEO & Founder signatures -> VALID (2/2)
         val fullySigned = repository.approveCertificateSignature(
             certId = cert.certificateId,
-            signatoryRole = "FOUNDER",
             signerName = "Md. Amirul Islam",
-            signerUid = "admin-2"
+            signerUid = "admin-2",
+            approverEmail = "amirul.islam@isceb.org"
         )
         assertNotNull(fullySigned)
         assertEquals(CertificateStatus.VALID, fullySigned!!.status)
+        assertTrue(fullySigned.ceoSigned)
+        assertTrue(fullySigned.founderSigned)
 
         // Verify by Certificate ID after dual approval
         val verifiedCert = repository.verifyCertificateById(cert.certificateId)

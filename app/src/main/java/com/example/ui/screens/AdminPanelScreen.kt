@@ -324,13 +324,13 @@ fun AdminPanelScreen(
                                     verticalArrangement = Arrangement.spacedBy(6.dp)
                                 ) {
                                     Text(
-                                        text = "Certificate Signature Notifications ($pendingAnySigsCount)",
+                                        text = "Certificate Approval Notifications ($pendingAnySigsCount)",
                                         fontWeight = FontWeight.Bold,
                                         fontSize = 13.5.sp,
                                         color = Color(0xFF9A3412)
                                     )
                                     Text(
-                                        text = "Hasina Akter Khan (Chairman & CEO): $pendingCeoSigsCount pending  •  Md. Amirul Islam (Founder): $pendingFounderSigsCount pending",
+                                        text = "$pendingAnySigsCount certificate(s) awaiting Md. Amirul Islam's approval to attach both official signatures (Hasina Akter Khan & Md. Amirul Islam).",
                                         fontSize = 11.5.sp,
                                         color = Color(0xFF7C2D12)
                                     )
@@ -339,7 +339,7 @@ fun AdminPanelScreen(
                                         colors = ButtonDefaults.buttonColors(containerColor = NavyPrimary, contentColor = GoldMetallic),
                                         modifier = Modifier.heightIn(min = 48.dp)
                                     ) {
-                                        Text("Review & Sign Certificates", fontSize = 11.5.sp, fontWeight = FontWeight.Bold)
+                                        Text("Review Certificate Approvals", fontSize = 11.5.sp, fontWeight = FontWeight.Bold)
                                     }
                                 }
                             }
@@ -1170,6 +1170,8 @@ fun AdminPanelScreen(
                 }
 
                 item {
+                    val isFounderApprover = currentUser.id == com.example.auth.AdminAuthManager.ADMIN_AMIRUL_ID ||
+                        currentUser.email.trim().equals("amirul.islam@isceb.org", ignoreCase = true)
                     Card(
                         modifier = Modifier
                             .fillMaxWidth()
@@ -1185,49 +1187,45 @@ fun AdminPanelScreen(
                             verticalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
                             Text(
-                                text = "Dual-Signature Approval Queue",
+                                text = "Certificate Signature Approval Queue",
                                 fontWeight = FontWeight.Bold,
                                 fontSize = 14.sp,
                                 color = NavyDark
                             )
                             Text(
-                                text = "Certificates generate unsigned and remain NOT VALID until both Chairman & CEO and Founder approve and attach their signatures.",
+                                text = "Certificates generate unsigned and remain NOT VALID until Md. Amirul Islam (Founder of ISCEB) approves. One approval attaches both signatures (Hasina Akter Khan & Md. Amirul Islam) and marks the certificate VALID.",
                                 fontSize = 11.sp,
                                 color = Color(0xFF475569)
                             )
-                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
-                                Surface(
-                                    shape = RoundedCornerShape(10.dp),
-                                    color = if (pendingCeoSigsCount > 0) Color(0xFFFEF3C7) else Color(0xFFDCFCE7),
-                                    modifier = Modifier.weight(1f)
+                            Surface(
+                                shape = RoundedCornerShape(10.dp),
+                                color = if (pendingAnySigsCount > 0) Color(0xFFFEF3C7) else Color(0xFFDCFCE7),
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Row(
+                                    modifier = Modifier.padding(10.dp),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically
                                 ) {
-                                    Column(modifier = Modifier.padding(10.dp)) {
-                                        Text("Chairman & CEO", fontSize = 10.sp, fontWeight = FontWeight.Bold, color = NavyDark)
-                                        Text("Hasina Akter Khan", fontSize = 11.sp, color = Color(0xFF334155))
-                                        Text(
-                                            text = if (pendingCeoSigsCount > 0) "$pendingCeoSigsCount Pending" else "All Signed",
-                                            fontSize = 11.5.sp,
-                                            fontWeight = FontWeight.ExtraBold,
-                                            color = if (pendingCeoSigsCount > 0) Color(0xFFB45309) else SuccessGreen
-                                        )
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        Text("Authorized Approver", fontSize = 10.sp, fontWeight = FontWeight.Bold, color = NavyDark)
+                                        Text("Md. Amirul Islam • Founder of ISCEB", fontSize = 11.5.sp, fontWeight = FontWeight.SemiBold, color = Color(0xFF334155))
                                     }
+                                    Text(
+                                        text = if (pendingAnySigsCount > 0) "$pendingAnySigsCount Pending" else "All Approved",
+                                        fontSize = 11.5.sp,
+                                        fontWeight = FontWeight.ExtraBold,
+                                        color = if (pendingAnySigsCount > 0) Color(0xFFB45309) else SuccessGreen
+                                    )
                                 }
-                                Surface(
-                                    shape = RoundedCornerShape(10.dp),
-                                    color = if (pendingFounderSigsCount > 0) Color(0xFFFEF3C7) else Color(0xFFDCFCE7),
-                                    modifier = Modifier.weight(1f)
-                                ) {
-                                    Column(modifier = Modifier.padding(10.dp)) {
-                                        Text("Founder of ISCEB", fontSize = 10.sp, fontWeight = FontWeight.Bold, color = NavyDark)
-                                        Text("Md. Amirul Islam", fontSize = 11.sp, color = Color(0xFF334155))
-                                        Text(
-                                            text = if (pendingFounderSigsCount > 0) "$pendingFounderSigsCount Pending" else "All Signed",
-                                            fontSize = 11.5.sp,
-                                            fontWeight = FontWeight.ExtraBold,
-                                            color = if (pendingFounderSigsCount > 0) Color(0xFFB45309) else SuccessGreen
-                                        )
-                                    }
-                                }
+                            }
+                            if (!isFounderApprover) {
+                                Text(
+                                    text = "View-only access: Only Md. Amirul Islam (amirul.islam@isceb.org) can press Approve & Sign.",
+                                    fontSize = 10.5.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = Color(0xFFB45309)
+                                )
                             }
                             Text(
                                 text = "Note: Placeholder signatures are currently active and can be swapped with real scanned PNG signatures anytime.",
@@ -1370,32 +1368,31 @@ fun AdminPanelScreen(
                                     )
                                 }
                                 if (cert.status != CertificateStatus.REVOKED && (!cert.ceoSigned || !cert.founderSigned)) {
+                                    val isFounderApprover = currentUser.id == com.example.auth.AdminAuthManager.ADMIN_AMIRUL_ID ||
+                                        currentUser.email.trim().equals("amirul.islam@isceb.org", ignoreCase = true)
                                     Spacer(modifier = Modifier.height(8.dp))
-                                    FlowRow(
-                                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                        verticalArrangement = Arrangement.spacedBy(8.dp)
-                                    ) {
-                                        if (!cert.ceoSigned) {
-                                            Button(
-                                                onClick = { onApproveCertificateSignature(cert.certificateId, "CEO") },
-                                                colors = ButtonDefaults.buttonColors(containerColor = NavyPrimary, contentColor = GoldMetallic),
-                                                modifier = Modifier
-                                                    .heightIn(min = 48.dp)
-                                                    .testTag("btn_admin_sign_ceo_${cert.certificateId}")
-                                            ) {
-                                                Text("Approve & Sign (CEO)", fontSize = 11.sp, fontWeight = FontWeight.Bold)
-                                            }
+                                    if (isFounderApprover) {
+                                        Button(
+                                            onClick = { onApproveCertificateSignature(cert.certificateId, "BOTH") },
+                                            colors = ButtonDefaults.buttonColors(containerColor = GoldMetallic, contentColor = NavyDark),
+                                            modifier = Modifier
+                                                .heightIn(min = 48.dp)
+                                                .testTag("btn_admin_approve_both_${cert.certificateId}")
+                                        ) {
+                                            Text("Approve & Sign (Attach Both Signatures)", fontSize = 11.5.sp, fontWeight = FontWeight.Bold)
                                         }
-                                        if (!cert.founderSigned) {
-                                            Button(
-                                                onClick = { onApproveCertificateSignature(cert.certificateId, "FOUNDER") },
-                                                colors = ButtonDefaults.buttonColors(containerColor = GoldMetallic, contentColor = NavyDark),
-                                                modifier = Modifier
-                                                    .heightIn(min = 48.dp)
-                                                    .testTag("btn_admin_sign_founder_${cert.certificateId}")
-                                            ) {
-                                                Text("Approve & Sign (Founder)", fontSize = 11.sp, fontWeight = FontWeight.Bold)
-                                            }
+                                    } else {
+                                        Surface(
+                                            shape = RoundedCornerShape(8.dp),
+                                            color = Color(0xFFF1F5F9)
+                                        ) {
+                                            Text(
+                                                text = "Awaiting Md. Amirul Islam's Approval (Authorized Approver Only)",
+                                                fontSize = 10.5.sp,
+                                                fontWeight = FontWeight.SemiBold,
+                                                color = Color(0xFF475569),
+                                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
+                                            )
                                         }
                                     }
                                 }
